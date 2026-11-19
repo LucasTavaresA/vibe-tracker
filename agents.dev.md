@@ -16,7 +16,7 @@ is phone-first, made for coding on the go: check it at phone width.
 | `GET /api/repo/<r>/tree` | tracked and untracked files with size and status |
 | `GET /api/repo/<r>/file?path=` | one working-tree file as text, or its kind (image, binary, too big) |
 | `GET /raw/<r>/<path>` | a working-tree file's bytes |
-| `GET /api/notes` | `{path, root, text}` of `notes.txt` |
+| `GET /api/notes` | `{path, root, text}` of the notes file |
 | `POST /api/notes` | `{remove?, add?}`, see below |
 
 The log stays fast by listing commits without stats, filtering in Python, and
@@ -45,8 +45,8 @@ for a removed one.
 
 ## Checking a change
 
-- `python3 serve.py ~/repos --port 8799` and `curl` the API. That writes the real
-  `notes.txt` when testing posts, so take test notes out again.
+- `python3 serve.py ~/repos --port 8799 --output <scratch>/notes.txt` and `curl`
+  the API, so test posts never touch the user's notes.
 - `node --check static/app.js`.
 
 ## Git

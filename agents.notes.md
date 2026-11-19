@@ -1,8 +1,8 @@
 # Notes
 
-`notes.txt` holds notes the user left on lines of code from the vibe-tracker
-page. Each note asks for something to be done about, or answered about, the line
-it points at.
+The notes file (`notes.txt` in this repo, unless the user names another) holds
+notes the user left on lines of code from the vibe-tracker page. Each note asks
+for something to be done about, or answered about, the line it points at.
 
 ## Format
 

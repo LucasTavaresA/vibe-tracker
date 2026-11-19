@@ -18,11 +18,13 @@ state. An edit to the page (`static/`) shows on a reload, and an edit to
 
 Tap a line number to leave a note on that line. "edit line"
 adds a replacement for the line under the note. The notes go into
-`~/repos/vibe-tracker/notes.txt`, plain text, one per block:
+`notes.txt` in the folder the server was started from, or the file given with
+`--output`, plain text, one per block:
 
 ```
 ~/repos/app/README.md:3: shorter
   + A small command-line tool.
 ```
 
-After taking your notes, point your AI agent at this repo's `AGENTS.md`.
+After taking your notes, point your AI agent at this repo's `AGENTS.md` and the
+notes file.

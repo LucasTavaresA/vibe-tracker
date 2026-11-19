@@ -66,7 +66,7 @@ function parseRoute() {
   return { v: 'repo', repo }
 }
 
-// ---------- notes.txt ---------------------------------------------------------
+// ---------- notes file --------------------------------------------------------
 // One note is a line with no indent, then the indented lines under it:
 //   ~/repos/<repo>/<path>:<line>: [rev] text
 //     more text

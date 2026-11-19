@@ -10,7 +10,8 @@ Nothing is cached: every request runs git, so a reload is always current.
 The page lives in static/ and is read on every request too, so editing it needs
 a reload; editing this file needs a restart.
 
-Notes are plain text in notes.txt beside this script (see agents.notes.md).
+Notes are plain text in notes.txt where the server was started, or the file given
+with --output (see agents.notes.md).
 The page only ever adds a note or removes one exact note, never rewrites the
 file from its own copy, so a note an agent deleted stays deleted.
 """
@@ -29,7 +30,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.realpath(os.path.join(HERE, "static"))
-NOTES = os.path.join(HERE, "notes.txt")
+NOTES = None                # the notes file, set from --output in main()
 HOME = os.path.expanduser("~")
 HOST = "127.0.0.1"
 PORT = 8765
@@ -460,7 +461,13 @@ def main():
     ap.add_argument("repos", help="a repo, or a folder whose subdirectories are repos, e.g. ~/repos")
     ap.add_argument("--open", action="store_true", help="open the page in the browser")
     ap.add_argument("--port", type=int, default=PORT, help="default %d" % PORT)
+    ap.add_argument("-o", "--output", default="notes.txt",
+                    help="the notes file, default notes.txt in the current directory")
     args = ap.parse_args()
+    global NOTES
+    NOTES = os.path.abspath(os.path.expanduser(args.output))
+    if not os.path.isdir(os.path.dirname(NOTES)):
+        sys.exit("no such directory for the notes: " + args.output)
     root = os.path.abspath(os.path.expanduser(args.repos))
     if not os.path.isdir(root):
         sys.exit("no such directory: " + args.repos)
