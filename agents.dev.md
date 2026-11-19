@@ -46,7 +46,9 @@ for a removed one.
 ## Checking a change
 
 - `python3 serve.py ~/repos --port 8799 --output <scratch>/notes.txt` and `curl`
-  the API, so test posts never touch the user's notes.
+  the API, so test posts never touch the user's notes. `--port` pins the port
+  (and fails if it is taken) so the URL is known up front; without it the first
+  free one from 8765 is used.
 - `node --check static/app.js`.
 
 ## Git

@@ -5,6 +5,7 @@ an AI agent.
 
 ```fish
 python3 serve.py ~/repos --open
+python3 serve.py ~/repos --open --port 8800   # on a port of your choosing
 ```
 
 That serves http://127.0.0.1:8765/ and opens it. Give it a folder to show the

@@ -33,7 +33,8 @@ STATIC = os.path.realpath(os.path.join(HERE, "static"))
 NOTES = None                # the notes file, set from --output in main()
 HOME = os.path.expanduser("~")
 HOST = "127.0.0.1"
-PORT = 8765
+PORT = 8765                 # the first port tried; the next free one is taken if busy
+PORTS = 20                  # how many ports from PORT on are tried
 
 PAGE = 100                  # commits per log request
 TEXT_MAX = 2 * 1024 * 1024  # a file bigger than this is offered raw, not as text
@@ -460,7 +461,8 @@ def main():
     ap = argparse.ArgumentParser(description="Serve the repos in a folder, or one repo, on %s." % HOST)
     ap.add_argument("repos", help="a repo, or a folder whose subdirectories are repos, e.g. ~/repos")
     ap.add_argument("--open", action="store_true", help="open the page in the browser")
-    ap.add_argument("--port", type=int, default=PORT, help="default %d" % PORT)
+    ap.add_argument("--port", type=int,
+                    help="listen on this port only; default the first free one from %d" % PORT)
     ap.add_argument("-o", "--output", default="notes.txt",
                     help="the notes file, default notes.txt in the current directory")
     args = ap.parse_args()
@@ -476,12 +478,21 @@ def main():
     only = None
     if is_repo(root):
         root, only = os.path.split(root)
-    try:
-        server = ThreadingHTTPServer((HOST, args.port), Handler)
-    except OSError as e:
-        sys.exit("cannot listen on %s:%d — %s (already running?)" % (HOST, args.port, e.strerror))
+    # the same port each time keeps open tabs working across a restart and the
+    # page's settings (localStorage is per origin), so the first free one from
+    # PORT is taken rather than any free one
+    ports = [args.port] if args.port else range(PORT, PORT + PORTS)
+    for port in ports:
+        try:
+            server = ThreadingHTTPServer((HOST, port), Handler)
+            break
+        except OSError as e:
+            error = e
+    else:
+        tried = str(args.port) if args.port else "%d-%d" % (PORT, PORT + PORTS - 1)
+        sys.exit("cannot listen on %s:%s — %s" % (HOST, tried, error.strerror))
     server.root, server.only = root, only
-    url = "http://%s:%d/" % (HOST, args.port)
+    url = "http://%s:%d/" % (HOST, server.server_port)
     what = "repo " + tilde(os.path.join(root, only)) if only else "repos in " + tilde(root)
     print("vibe-tracker on %s · %s · notes in %s" % (url, what, tilde(NOTES)), flush=True)
     if args.open:
