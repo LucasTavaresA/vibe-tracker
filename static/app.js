@@ -1,0 +1,769 @@
+// vibe-tracker's page. No build step: serve.py hands this file out as it is, so
+// an edit here shows on the next reload. See agents.dev.md.
+import { html, render, useState, useEffect, useLayoutEffect, useMemo, useRef, createContext, useContext }
+  from './vendor/preact-htm.js'
+import hljs from './vendor/highlight.js'
+import { diffWordsWithSpace } from './vendor/diff.js'
+
+// ---------- plumbing ----------------------------------------------------------
+
+const E = encodeURIComponent
+const enc = s => encodeURI(s).replace(/#/g, '%23').replace(/\?/g, '%3F')
+const link = (...parts) => '#' + parts.map(enc).join('/')
+const rawUrl = (repo, path) => `/raw/${E(repo)}/${path.split('/').map(E).join('/')}`
+const qs = o => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null)).toString()
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+
+async function api(url) {
+  const r = await fetch(url)
+  let j
+  try { j = await r.json() } catch { throw new Error(`${r.status} ${r.statusText}`) }
+  if (!r.ok) throw new Error(j.error || r.status)
+  return j
+}
+
+function useApi(url) {
+  const [s, set] = useState({ url: null })
+  useEffect(() => {
+    let live = true
+    set({ url, loading: true })
+    api(url).then(data => live && set({ url, data }), e => live && set({ url, err: e.message }))
+    return () => { live = false }
+  }, [url])
+  return s.url === url ? s : { loading: true }
+}
+
+// Back to a page puts it where it was; a new page starts at the top.
+const scrolls = new Map()
+function useRestore(ready) {
+  const done = useRef(false)
+  useLayoutEffect(() => {
+    if (!ready || done.current) return
+    done.current = true
+    scrollTo(0, scrolls.get(location.hash) ?? 0)
+  }, [ready])
+}
+
+function parseRoute() {
+  let h = location.hash.slice(1)
+  try { h = decodeURIComponent(h) } catch {}
+  if (!h) return { v: 'repos' }
+  if (h === 'notes') return { v: 'notes' }
+  const cut = (s) => { const i = s.indexOf('/'); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)] }
+  const [repo, rest] = cut(h)
+  const [kind, arg] = cut(rest)
+  if (kind === 'log') return { v: 'log', repo, ref: arg }
+  if (kind === 'history') return { v: 'log', repo, ref: '', file: arg }
+  if (kind === 'c') return { v: 'commit', repo, sha: arg }
+  if (kind === 'wip') return { v: 'wip', repo }
+  if (kind === 'f') {
+    const m = arg.match(/^(.*?)(?::L(\d+))?$/)
+    if (!m[1] || m[1].endsWith('/')) return { v: 'dir', repo, dir: m[1] }
+    return { v: 'file', repo, path: m[1], line: m[2] ? +m[2] : 0 }
+  }
+  return { v: 'repo', repo }
+}
+
+// ---------- notes.txt ---------------------------------------------------------
+// One note is a line with no indent, then the indented lines under it:
+//   ~/repos/<repo>/<path>:<line>: [rev] text
+//     more text
+//     + a suggested replacement for the line
+// The format is explained to agents in agents.notes.md; keep the two in step.
+
+const HEAD_RE = /^(.+?):(\d+):(?: \[([0-9a-f]{4,40}\^?|HEAD)\])? ?(.*)$/
+
+function blocks(text) {   // the same split serve.py makes, so a block matches byte for byte
+  const out = []
+  for (let line of text.split('\n')) {
+    line = line.trimEnd()
+    if (!line) { if (out.length) out[out.length - 1].push(''); continue }
+    if ((line[0] === ' ' || line[0] === '\t') && out.length) out[out.length - 1].push(line)
+    else out.push([line])
+  }
+  return out.map(b => b.join('\n').replace(/^\n+|\n+$/g, ''))
+}
+
+function parseNotes(text) {
+  return blocks(text).map(raw => {
+    const [first, ...more] = raw.split('\n')
+    const m = first.match(HEAD_RE)
+    if (!m) return { raw, path: null, line: 0, rev: null, text: raw, edit: null }
+    const words = [m[4]], edit = []
+    for (const l of more) {
+      const s = l.replace(/^( {1,2}|\t)/, '')
+      const e = s.match(/^\+(?: (.*))?$/)
+      if (e) edit.push(e[1] ?? '')
+      else words.push(s)
+    }
+    return { raw, path: m[1], line: +m[2], rev: m[3] || null,
+             text: words.join('\n').trim(), edit: edit.length ? edit.join('\n') : null }
+  })
+}
+
+function makeNote(at, text, edit) {
+  const [first, ...rest] = text.trim().split('\n')
+  const out = [`${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}${first ? ' ' + first : ''}`]
+  for (const l of rest) out.push(l.trim() ? '  ' + l : '')
+  if (edit != null) for (const l of edit.split('\n')) out.push('  + ' + l)
+  return out.map(l => l.trimEnd()).join('\n')
+}
+
+// Where a line sits: `rev` is what a note on it records, `full` the whole sha
+// (with ^ for the parent) so a note written with a short sha still finds it.
+function revMatches(r, at) {
+  if (!r || !at.rev) return !r && !at.rev
+  if (r === at.rev) return true
+  if (!at.full || r === 'HEAD' || at.rev === 'HEAD') return false
+  return r.endsWith('^') === at.full.endsWith('^') && at.full.startsWith(r.replace(/\^$/, ''))
+}
+
+function noteHref(n, root) {
+  if (!n.path || !n.path.startsWith(root + '/')) return null
+  const rest = n.path.slice(root.length + 1), i = rest.indexOf('/')
+  if (i < 0) return null
+  const repo = rest.slice(0, i), path = rest.slice(i + 1)
+  if (!n.rev) return link(repo, 'f', path) + ':L' + n.line
+  if (n.rev === 'HEAD') return link(repo, 'wip')
+  return link(repo, 'c', n.rev.replace(/\^$/, ''))
+}
+
+const Ctx = createContext(null)
+
+// ---------- highlighting ------------------------------------------------------
+
+const ALIAS = { fish: 'bash', zsh: 'bash', gradle: 'kotlin', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript' }
+function langOf(path) {
+  const base = path.split('/').pop().toLowerCase()
+  if (base === 'makefile' || base === 'gnumakefile') return 'makefile'
+  if (!base.includes('.')) return null
+  const ext = base.split('.').pop()
+  const l = ALIAS[ext] || ext
+  return hljs.getLanguage(l) ? l : null
+}
+
+// highlight.js output can carry a span over a newline (a block comment); close
+// it at the end of each line and open it again on the next
+function splitLines(h) {
+  const out = [], open = []
+  let cur = '', last = 0
+  for (const m of h.matchAll(/<span[^>]*>|<\/span>|\n/g)) {
+    cur += h.slice(last, m.index)
+    last = m.index + m[0].length
+    if (m[0] === '\n') { out.push(cur + '</span>'.repeat(open.length)); cur = open.join('') }
+    else if (m[0][1] === '/') { open.pop(); cur += m[0] }
+    else { open.push(m[0]); cur += m[0] }
+  }
+  out.push(cur + h.slice(last))
+  return out
+}
+
+function highlight(lines, lang) {
+  const text = lines.join('\n')
+  if (lang && text.length < 500000) {
+    try { return splitLines(hljs.highlight(text, { language: lang, ignoreIllegals: true }).value) } catch {}
+  }
+  return lines.map(esc)
+}
+
+// ---------- word marks ----------------------------------------------------------
+// The words that changed inside a changed line are drawn with the CSS Custom
+// Highlight API, over highlight.js's spans, so neither has to know about the other.
+
+function wordMarks(a, b) {
+  if (a.length > 1000 || b.length > 1000) return null
+  let pa = 0, pb = 0, same = 0
+  const xa = [], xb = []
+  const push = (xs, s, e) => { if (xs.length && xs[xs.length - 1] === s) xs[xs.length - 1] = e; else xs.push(s, e) }
+  for (const p of diffWordsWithSpace(a, b)) {
+    const n = p.value.length
+    if (p.added) { push(xb, pb, pb + n); pb += n }
+    else if (p.removed) { push(xa, pa, pa + n); pa += n }
+    else { pa += n; pb += n; same += n }
+  }
+  // two lines that share little are a rewrite; marking all of it says nothing
+  if (same < 0.4 * Math.max(a.length, b.length) || (!xa.length && !xb.length)) return null
+  return [xa.join(','), xb.join(',')]
+}
+
+function ranges(el, xs, out) {
+  const nodes = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let pos = 0, node
+  while ((node = walk.nextNode())) { nodes.push([node, pos]); pos += node.data.length }
+  const at = off => { for (let i = nodes.length - 1; i >= 0; i--) if (nodes[i][1] <= off) return [nodes[i][0], off - nodes[i][1]] }
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    const a = at(xs[i]), b = at(xs[i + 1])
+    if (!a || !b) continue
+    try { const r = new Range(); r.setStart(...a); r.setEnd(...b); out.push(r) } catch {}
+  }
+}
+
+let painting = false
+function paintSoon() {
+  if (painting || !window.CSS?.highlights || !window.Highlight) return
+  painting = true
+  requestAnimationFrame(() => {
+    painting = false
+    const add = new Highlight(), del = new Highlight(), found = { '+': [], '-': [] }
+    for (const el of document.querySelectorAll('code[data-x]')) {
+      const xs = el.dataset.x.split(',').map(Number)
+      ranges(el, xs, found[el.dataset.k] || [])
+    }
+    found['+'].forEach(r => add.add(r))
+    found['-'].forEach(r => del.add(r))
+    CSS.highlights.set('x-add', add)
+    CSS.highlights.set('x-del', del)
+  })
+}
+
+// ---------- unified diffs ---------------------------------------------------------
+
+function unquote(p) {
+  if (p[0] !== '"') return p
+  try { return JSON.parse(p) } catch { return p.slice(1, -1) }
+}
+
+function parsePatch(text) {
+  const files = []
+  let f = null, h = null, o = 0, n = 0
+  for (const line of text.split('\n')) {
+    if (h && (h.ro > 0 || h.rn > 0)) {        // inside a hunk, its counts say where it ends
+      const t = line[0], s = line.slice(1).replace(/\r$/, '')
+      if (t === '+') { h.lines.push({ t, s, n: n++ }); h.rn--; f.add++ }
+      else if (t === '-') { h.lines.push({ t, s, o: o++ }); h.ro--; f.del++ }
+      else if (t === '\\') {}
+      else { h.lines.push({ t: ' ', s, o: o++, n: n++ }); h.ro--; h.rn-- }
+      continue
+    }
+    if (line.startsWith('diff --git ')) {
+      const m = line.match(/^diff --git "?a\/(.*?)"? "?b\/(.*?)"?$/)
+      f = { old: m && m[1], new: m && m[2], st: 'modified', bin: false, add: 0, del: 0, hunks: [] }
+      files.push(f)
+      h = null
+      continue
+    }
+    if (!f) continue
+    const hm = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
+    if (hm) {
+      o = +hm[1]; n = +hm[3]
+      h = { head: line, ro: hm[2] == null ? 1 : +hm[2], rn: hm[4] == null ? 1 : +hm[4], lines: [] }
+      f.hunks.push(h)
+    }
+    else if (line.startsWith('--- ')) { const p = unquote(line.slice(4)); if (p === '/dev/null') f.st = 'added'; else f.old = p.replace(/^a\//, '') }
+    else if (line.startsWith('+++ ')) { const p = unquote(line.slice(4)); if (p === '/dev/null') f.st = 'deleted'; else f.new = p.replace(/^b\//, '') }
+    else if (line.startsWith('new file mode')) f.st = 'added'
+    else if (line.startsWith('deleted file mode')) f.st = 'deleted'
+    else if (line.startsWith('rename from ')) { f.old = unquote(line.slice(12)); f.st = 'renamed' }
+    else if (line.startsWith('rename to ')) f.new = unquote(line.slice(10))
+    else if (line.startsWith('Binary files ')) f.bin = true
+  }
+  for (const f of files) {
+    f.old = f.old ?? f.new
+    f.new = f.new ?? f.old
+    f.path = f.st === 'deleted' ? f.old : f.new
+    f.size = f.hunks.reduce((s, h) => s + h.lines.length + 1, 0)
+  }
+  return files
+}
+
+function prepareHunks(f) {
+  const lang = langOf(f.path || '')
+  for (const h of f.hunks) {
+    if (h.ready) continue
+    h.ready = true
+    const oh = highlight(h.lines.filter(l => l.t !== '+').map(l => l.s), lang)
+    const nh = highlight(h.lines.filter(l => l.t !== '-').map(l => l.s), lang)
+    let oi = 0, ni = 0
+    for (const l of h.lines) {
+      if (l.t === '+') l.h = nh[ni++]
+      else if (l.t === '-') l.h = oh[oi++]
+      else { l.h = nh[ni++]; oi++ }
+    }
+    // a run of removed lines straight before a run of added ones: pair them up
+    for (let i = 0; i < h.lines.length;) {
+      if (h.lines[i].t !== '-') { i++; continue }
+      let j = i; while (j < h.lines.length && h.lines[j].t === '-') j++
+      let k = j; while (k < h.lines.length && h.lines[k].t === '+') k++
+      for (let p = 0; p < Math.min(j - i, k - j); p++) {
+        const x = wordMarks(h.lines[i + p].s, h.lines[j + p].s)
+        if (x) { h.lines[i + p].x = x[0] || undefined; h.lines[j + p].x = x[1] || undefined }
+      }
+      i = k
+    }
+  }
+}
+
+// ---------- lines, and the notes under them ---------------------------------------------
+
+function Line({ kind = '', n, sign, htm, x, at, text, hot, id }) {
+  const c = useContext(Ctx)
+  const key = `${at.path}:${at.line}:${at.rev || ''}`
+  const here = c.lookup(at)
+  const open = c.open && c.open.key === key ? c.open : null
+  return [
+    html`<div class=${`r ${kind}${here.length ? ' noted' : ''}${hot ? ' hot' : ''}`} id=${id}>
+      <button class="ln" title="note on this line" onClick=${() => c.root && c.setOpen(open && !open.note ? null : { key })}>${n}</button>
+      ${sign != null && html`<span class="sg">${sign}</span>`}
+      <code data-x=${x} data-k=${sign} dangerouslySetInnerHTML=${{ __html: htm || '' }} />
+    </div>`,
+    ...here.map(note => open && open.note === note
+      ? html`<${Composer} key=${note.raw} at=${at} text=${text} note=${note} />`
+      : html`<${NoteView} key=${note.raw} note=${note} text=${text} onEdit=${() => c.setOpen({ key, note })} />`),
+    open && !open.note && html`<${Composer} key="new" at=${at} text=${text} />`,
+  ]
+}
+
+function EditDiff({ from, to }) {
+  return html`<div class="ediff">
+    ${from != null && html`<div class="d">- ${from}</div>`}
+    ${to.split('\n').map(l => html`<div class="a">+ ${l}</div>`)}
+  </div>`
+}
+
+function NoteView({ note, text, onEdit }) {
+  const c = useContext(Ctx)
+  const [armed, setArmed] = useState(false)
+  return html`<div class="nt pin">
+    ${note.text && html`<div class="txt">${note.text}</div>`}
+    ${note.edit != null && html`<${EditDiff} from=${text} to=${note.edit} />`}
+    <div class="btns">
+      <button class="btn" onClick=${onEdit}>edit</button>
+      <button class="btn danger" onClick=${() => armed ? c.save(note.raw, null) : setArmed(true)}>${armed ? 'really remove' : 'remove'}</button>
+    </div>
+  </div>`
+}
+
+function Composer({ at, text, note }) {
+  const c = useContext(Ctx)
+  const [words, setWords] = useState(note ? note.text : '')
+  const [edit, setEdit] = useState(note ? note.edit : null)
+  const [busy, setBusy] = useState(false)
+  const box = useRef()
+  useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
+  const go = async () => {
+    const trimmed = edit == null ? null : edit.replace(/\n+$/, '')
+    const e = trimmed != null && trimmed !== text ? trimmed : null
+    if (!words.trim() && e == null) return
+    setBusy(true)
+    await c.save(note ? note.raw : null, makeNote(at, words, e))
+    setBusy(false)
+  }
+  const keys = ev => {
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go() }
+    if (ev.key === 'Escape') c.setOpen(null)
+  }
+  return html`<div class="composer pin">
+    <div class="loc">${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}</div>
+    <textarea ref=${box} rows="3" placeholder="note for the agent" value=${words}
+      onInput=${e => setWords(e.target.value)} onKeyDown=${keys} />
+    ${edit != null && html`<textarea class="code" spellcheck="false" autocapitalize="off" autocomplete="off"
+      rows=${Math.min(12, edit.split('\n').length + 1)} value=${edit}
+      onInput=${e => setEdit(e.target.value)} onKeyDown=${keys} />`}
+    <div class="btns">
+      <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
+      <button class=${'btn' + (edit != null ? ' on' : '')} onClick=${() => setEdit(edit == null ? (text ?? '') : null)}>
+        ${edit == null ? 'edit line' : 'drop edit'}</button>
+      <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
+    </div>
+  </div>`
+}
+
+// ---------- views -----------------------------------------------------------------------
+
+const Loading = () => html`<div class="empty">loading…</div>`
+const Fail = ({ err }) => html`<div class="page"><div class="err">${err}</div></div>`
+
+function ReposView() {
+  const c = useContext(Ctx)
+  const { data, err } = useApi('/api/repos')
+  useRestore(!!data)
+  if (err) return html`<${Fail} err=${err} />`
+  if (!data) return html`<${Loading} />`
+  return html`<div class="page">
+    <div class="lead"><h1>Repos</h1><p>${plural(data.repos.length, 'repo')} in ${data.root}</p></div>
+    <div class="list">${data.repos.map(r => {
+      const notes = c.list.filter(n => n.path && n.path.startsWith(`${c.root}/${r.n}/`)).length
+      return html`<a class="card" href=${link(r.n)}>
+        <div class="name">${r.n} <span class="chip ok">${r.b}</span>
+          ${r.dirty > 0 && html`<span class="chip warn">${r.dirty} uncommitted</span>`}
+          ${notes > 0 && html`<span class="chip notes">${plural(notes, 'note')}</span>`}</div>
+        ${r.tip && html`<div class="tip">${r.tip}</div>`}
+        <div class="meta">${r.last || 'no commits'}</div>
+      </a>`
+    })}</div>
+  </div>`
+}
+
+function RepoView({ repo }) {
+  const { data, err } = useApi(`/api/repo/${E(repo)}`)
+  useRestore(!!data)
+  if (err) return html`<${Fail} err=${err} />`
+  if (!data) return html`<${Loading} />`
+  return html`<div class="page">
+    <div class="lead"><h1>${data.n}</h1><p>on ${data.b}${data.who && ` · you are ${data.who}`}</p></div>
+    <div class="acts">
+      <a class="act" href=${link(repo, 'f', '')}>files · ${data.files}</a>
+      ${data.dirty > 0 && html`<a class="act warn" href=${link(repo, 'wip')}>uncommitted · ${data.dirty}</a>`}
+      ${data.u && html`<a class="act" href=${data.u} target="_blank" rel="noopener">web ↗</a>`}
+    </div>
+    <div class="hd">Branches</div>
+    <div class="list">${data.br.map(b => html`<a class="card" href=${link(repo, 'log', b.n)}>
+      <div class="name">${b.n} ${b.head && html`<span class="chip ok">checked out</span>`}</div>
+      <div class="tip">${b.tip}</div>
+      <div class="meta"><span>${b.last}</span><span>${plural(b.count, 'commit')}</span>
+        ${b.own > 0 && html`<span class="nn">${b.own} yours</span>`}</div>
+    </a>`)}</div>
+  </div>`
+}
+
+function CommitCard({ repo, c: k }) {
+  const c = useContext(Ctx)
+  const add = k.f.reduce((s, f) => s + f[1], 0), del = k.f.reduce((s, f) => s + f[2], 0)
+  const notes = c.list.filter(n => n.rev && n.rev !== 'HEAD' && k.H.startsWith(n.rev.replace(/\^$/, ''))).length
+  return html`<a class="card" href=${link(repo, 'c', k.H)}>
+    <div class="title">${k.s}</div>
+    <div class="meta">
+      <span class="hash">${k.h}</span><span>${k.a}</span><span>${k.t}</span>
+      <span class="add">+${add}</span><span class="del">−${del}</span>
+      ${k.mg && html`<span class="chip">merge</span>`}
+      ${notes > 0 && html`<span class="chip notes">${plural(notes, 'note')}</span>`}
+    </div>
+    ${k.f.length > 0 && html`<div class="stat">
+      ${k.f.slice(0, 6).map(f => html`<span class="p">${f[0]}</span>
+        <span class="c add">${f[3] ? 'bin' : '+' + f[1]}</span><span class="c del">${f[3] ? '' : '−' + f[2]}</span>`)}
+      ${k.f.length > 6 && html`<span class="more">and ${plural(k.f.length - 6, 'more file')}</span>`}
+    </div>`}
+  </a>`
+}
+
+function LogView({ repo, gitRef, file }) {
+  const c = useContext(Ctx)
+  const [q, setQ] = useState('')
+  const [dq, setDq] = useState('')
+  const [st, setSt] = useState({ loading: true, c: [] })
+  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
+  const url = skip => `/api/repo/${E(repo)}/commits?` + qs({ ref: gitRef, q: dq, path: file, skip })
+  useEffect(() => {
+    let live = true
+    setSt(s => ({ ...s, loading: true }))
+    api(url(0)).then(d => live && setSt({ total: d.total, c: d.c }), e => live && setSt({ err: e.message, c: [] }))
+    return () => { live = false }
+  }, [repo, gitRef, file, dq])
+  useRestore(!st.loading)
+  const more = () => {
+    setSt(s => ({ ...s, busy: true }))
+    api(url(st.c.length)).then(d => setSt(s => ({ total: d.total, c: s.c.concat(d.c) })),
+                               e => { c.flash(e.message); setSt(s => ({ ...s, busy: false })) })
+  }
+  const out = []
+  let day = null
+  for (const k of st.c) {
+    if (k.d !== day) {
+      day = k.d
+      const n = st.c.filter(x => x.d === day).length
+      out.push(html`<div class="day"><b>${day}</b><span class="n">${n}</span></div>`)
+    }
+    out.push(html`<${CommitCard} repo=${repo} c=${k} />`)
+  }
+  return html`<div class="page">
+    <div class="lead">
+      <h1>${file ? file.split('/').pop() : gitRef}</h1>
+      <p>${file ? html`history of <a href=${link(repo, 'f', file)}>${file}</a> · ` : ''}${st.loading && !st.c.length ? '…' : plural(st.total ?? 0, 'commit')}${dq ? ` matching “${dq}”` : ''}</p>
+    </div>
+    <div class="search"><input type="search" placeholder="filter: message, author, hash" value=${q} onInput=${e => setQ(e.target.value)} /></div>
+    ${st.err && html`<div class="err">${st.err}</div>`}
+    ${!st.loading && !st.err && !st.c.length && html`<div class="empty">no commits</div>`}
+    <div class="list">${out}</div>
+    ${st.c.length < (st.total ?? 0) && html`<button class="more-btn" disabled=${st.busy} onClick=${more}>
+      ${st.busy ? 'loading…' : `next ${Math.min(100, st.total - st.c.length)} of ${st.total - st.c.length} more`}</button>`}
+  </div>`
+}
+
+function WrapToggle() {
+  const c = useContext(Ctx)
+  return html`<button class=${'act' + (c.wrap ? ' on' : '')} onClick=${() => c.setWrap(!c.wrap)}>wrap</button>`
+}
+
+function DiffFile({ repo, f, side, start }) {
+  const c = useContext(Ctx)
+  const [open, setOpen] = useState(start)
+  if (open) prepareHunks(f)
+  useLayoutEffect(paintSoon)
+  const oldAt = l => ({ path: `${c.root}/${repo}/${f.old}`, line: l.o, rev: side.del, full: side.full && side.full + '^' })
+  const newAt = l => ({ path: `${c.root}/${repo}/${f.new}`, line: l.n, rev: side.add, full: side.full })
+  const label = { added: 'new', deleted: 'deleted', renamed: 'renamed' }[f.st]
+  return html`<div class=${'file' + (open ? '' : ' shut')}>
+    <div class="fhead">
+      <button onClick=${() => setOpen(!open)}>${open ? '▾ ' : '▸ '}<b>${f.st === 'renamed' ? `${f.old} → ${f.new}` : f.path}</b></button>
+      ${label && html`<span class="chip">${label}</span>`}
+      <span class="add">+${f.add}</span><span class="del">−${f.del}</span>
+      <span class="links">
+        ${f.st !== 'deleted' && html`<a href=${link(repo, 'f', f.new)}>file</a>`}
+        <a href=${link(repo, 'history', f.path)}>history</a>
+      </span>
+    </div>
+    ${open && html`<div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap')}>
+      ${f.bin && html`<div class="r h"><span class="ln"></span><code>binary file, not shown</code></div>`}
+      ${!f.bin && !f.hunks.length && html`<div class="r h"><span class="ln"></span><code>no changes to the text (mode or name only)</code></div>`}
+      ${f.hunks.map(h => [
+        html`<div class="r h"><span class="ln">⋯</span><code>${h.head}</code></div>`,
+        h.lines.map(l => l.t === '-'
+          ? html`<${Line} kind="d" n=${l.o} sign="-" htm=${l.h} x=${l.x} text=${l.s} at=${oldAt(l)} />`
+          : html`<${Line} kind=${l.t === '+' ? 'a' : ''} n=${l.n} sign=${l.t === '+' ? '+' : ' '} htm=${l.h} x=${l.x} text=${l.s} at=${newAt(l)} />`),
+      ])}
+    </div></div>`}
+  </div>`
+}
+
+function Diff({ repo, patch, side }) {
+  const files = useMemo(() => parsePatch(patch), [patch])
+  useEffect(() => () => window.CSS?.highlights?.clear(), [])
+  if (!files.length) return html`<div class="empty">no changes</div>`
+  // open files until about 4000 lines are on the page; the rest open on a tap
+  let budget = 4000
+  return files.map(f => {
+    const start = f.size <= budget
+    if (start) budget -= f.size
+    return html`<${DiffFile} key=${f.old + '\0' + f.new} repo=${repo} f=${f} side=${side} start=${start} />`
+  })
+}
+
+function CommitView({ repo, sha }) {
+  const { data: k, err } = useApi(`/api/repo/${E(repo)}/commit?` + qs({ sha }))
+  useRestore(!!k)
+  if (err) return html`<${Fail} err=${err} />`
+  if (!k) return html`<${Loading} />`
+  return html`<div class="page">
+    <div class="lead"><h1>${k.s}</h1></div>
+    ${k.b && html`<div class="msg">${k.b}</div>`}
+    <div class="meta"><span class="hash">${k.h}</span><span>${k.a}</span><span>${k.d} ${k.t}</span>
+      ${k.mg && html`<span class="chip">merge · against first parent</span>`}
+      <span class=${'chip' + (k.pushed ? ' ok' : ' warn')}>${k.pushed ? 'pushed' : 'local only'}</span></div>
+    <div class="acts">
+      <${WrapToggle} />
+      ${k.pushed && k.u && html`<a class="act" href=${`${k.u}/commit/${k.H}`} target="_blank" rel="noopener">web ↗</a>`}
+    </div>
+    ${k.cut && html`<div class="cut">this patch is over 8 MB; only its start is shown</div>`}
+    <${Diff} repo=${repo} patch=${k.p} side=${{ add: k.h, del: k.h + '^', full: k.H }} />
+  </div>`
+}
+
+function WipView({ repo }) {
+  const { data: w, err } = useApi(`/api/repo/${E(repo)}/wip`)
+  useRestore(!!w)
+  if (err) return html`<${Fail} err=${err} />`
+  if (!w) return html`<${Loading} />`
+  return html`<div class="page">
+    <div class="lead"><h1>Uncommitted</h1>
+      <p>the working tree against HEAD${w.untracked ? `, with ${plural(w.untracked, 'new file')}` : ''}</p></div>
+    <div class="acts"><${WrapToggle} /></div>
+    ${w.shown < w.untracked && html`<div class="cut">only the first ${w.shown} of ${w.untracked} new files are shown</div>`}
+    ${w.cut && html`<div class="cut">this patch is over 8 MB; only its start is shown</div>`}
+    <${Diff} repo=${repo} patch=${w.p} side=${{ add: null, del: 'HEAD', full: null }} />
+  </div>`
+}
+
+function stClass(s) { return 'st' + (s === '??' || s === 'A' ? ' new' : s === 'D' ? ' gone' : '') }
+
+function DirView({ repo, dir }) {
+  const { data, err } = useApi(`/api/repo/${E(repo)}/tree`)
+  const [q, setQ] = useState('')
+  useRestore(!!data)
+  if (err) return html`<${Fail} err=${err} />`
+  if (!data) return html`<${Loading} />`
+  const needle = q.trim().toLowerCase()
+  let rows
+  if (needle) {
+    const hits = data.f.filter(f => f[0].toLowerCase().includes(needle))
+    rows = hits.slice(0, 300).map(f => html`<a class="ent" href=${link(repo, 'f', f[0])}>
+      <span class="nm">${f[0]}</span>${f[2] && html`<span class=${stClass(f[2])}>${f[2]}</span>`}<span class="sz">${f[1] < 0 ? 'gone' : size(f[1])}</span></a>`)
+    if (hits.length > 300) rows.push(html`<div class="ent"><span class="nm">and ${hits.length - 300} more</span></div>`)
+  } else {
+    const dirs = new Map(), files = []
+    for (const f of data.f) {
+      if (!f[0].startsWith(dir)) continue
+      const rest = f[0].slice(dir.length), i = rest.indexOf('/')
+      if (i < 0) { files.push(f); continue }
+      const d = dirs.get(rest.slice(0, i)) || { n: 0, ch: 0 }
+      d.n++; if (f[2]) d.ch++
+      dirs.set(rest.slice(0, i), d)
+    }
+    rows = [...[...dirs].sort((a, b) => a[0].localeCompare(b[0])).map(([name, d]) => html`<a class="ent dir" href=${link(repo, 'f', dir + name + '/')}>
+        <span class="nm">${name}</span>${d.ch > 0 && html`<span class="st">${d.ch}</span>`}<span class="sz">${d.n}</span></a>`),
+      ...files.map(f => html`<a class="ent" href=${link(repo, 'f', f[0])}>
+        <span class="nm">${f[0].slice(dir.length)}</span>${f[2] && html`<span class=${stClass(f[2])}>${f[2]}</span>`}
+        <span class="sz">${f[1] < 0 ? 'gone' : size(f[1])}</span></a>`)]
+  }
+  return html`<div class="page">
+    <div class="lead"><h1>${dir || repo}</h1><p>${plural(data.f.length, 'file')} in the working tree</p></div>
+    <div class="search"><input type="search" placeholder="find a file anywhere" value=${q} onInput=${e => setQ(e.target.value)} /></div>
+    ${rows.length ? html`<div class="rows-list">${rows}</div>` : html`<div class="empty">${needle ? 'no match' : 'empty'}</div>`}
+  </div>`
+}
+
+function FileRows({ repo, path, text, hot }) {
+  const c = useContext(Ctx)
+  const [lines, htm] = useMemo(() => {
+    const lines = text.replace(/\r\n/g, '\n').split('\n')
+    if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
+    return [lines, highlight(lines, langOf(path))]
+  }, [text, path])
+  const full = `${c.root}/${repo}/${path}`
+  return html`<div class="file"><div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap')}>
+    ${lines.map((s, i) => html`<${Line} n=${i + 1} htm=${htm[i]} text=${s} id=${'L' + (i + 1)} hot=${hot === i + 1}
+      at=${{ path: full, line: i + 1, rev: null }} />`)}
+  </div></div></div>`
+}
+
+function FileView({ repo, path, line }) {
+  const { data, err } = useApi(`/api/repo/${E(repo)}/file?` + qs({ path }))
+  const ready = !!data
+  useRestore(ready && !line)
+  useLayoutEffect(() => {
+    if (ready && line) document.getElementById('L' + line)?.scrollIntoView({ block: 'center' })
+  }, [ready, line])
+  const parts = path.split('/'), name = parts.pop()
+  let body
+  if (err) body = html`<div class="err">${err}</div>`
+  else if (!data) body = html`<${Loading} />`
+  else if (data.kind === 'text') body = html`<${FileRows} repo=${repo} path=${path} text=${data.text} hot=${line} />`
+  else body = html`<div class="blob">
+    ${data.kind === 'img' && html`<img src=${rawUrl(repo, path)} alt=${name} />`}
+    <p>${data.kind === 'img' ? 'image' : data.kind === 'big' ? 'too big to show as text' : 'binary file'}, ${size(data.size)}</p>
+    <a class="act" href=${rawUrl(repo, path)} target="_blank">open raw ↗</a>
+  </div>`
+  return html`<div class="page">
+    <div class="lead"><h1>${name}</h1>
+      <p>${parts.map((p, i) => html`<a href=${link(repo, 'f', parts.slice(0, i + 1).join('/') + '/')}>${p}</a>/`)}${name}
+        ${data && ` · ${size(data.size)}`}${data && langOf(path) ? ` · ${langOf(path)}` : ''}</p></div>
+    <div class="acts">
+      <${WrapToggle} />
+      <a class="act" href=${link(repo, 'history', path)}>history</a>
+      <a class="act" href=${rawUrl(repo, path)} target="_blank">raw ↗</a>
+    </div>
+    ${body}
+  </div>`
+}
+
+function NotesView() {
+  const c = useContext(Ctx)
+  const [raw, setRaw] = useState(false)
+  const [armed, setArmed] = useState(null)
+  return html`<div class="page">
+    <div class="lead"><h1>Notes</h1><p>${plural(c.list.length, 'note')} in ${c.path}</p></div>
+    <div class="acts">
+      <button class=${'act' + (raw ? ' on' : '')} onClick=${() => setRaw(!raw)}>as text</button>
+    </div>
+    ${raw ? html`<pre class="raw">${c.text || '(empty)'}</pre>`
+      : !c.list.length ? html`<div class="empty">no notes — tap a line number in a file or a diff to leave one</div>`
+      : html`<div class="list">${c.list.map(n => {
+          const href = noteHref(n, c.root)
+          const loc = n.path ? `${n.path}:${n.line}:${n.rev ? ` [${n.rev}]` : ''}` : ''
+          return html`<div class="ncard">
+            ${loc && (href ? html`<a class="loc" href=${href}>${loc}</a>` : html`<span class="loc">${loc}</span>`)}
+            ${n.text && html`<div class="txt">${n.text}</div>`}
+            ${n.edit != null && html`<${EditDiff} from=${null} to=${n.edit} />`}
+            <div class="btns"><button class="btn danger" onClick=${() => armed === n.raw ? c.save(n.raw, null) : setArmed(n.raw)}>
+              ${armed === n.raw ? 'really remove' : 'remove'}</button></div>
+          </div>`
+        })}</div>`}
+  </div>`
+}
+
+// ---------- the shell ----------------------------------------------------------------------
+
+function crumbsFor(r) {
+  if (r.v === 'repos') return []
+  if (r.v === 'notes') return [['notes']]
+  const out = [[r.repo, link(r.repo)]]
+  if (r.v === 'log' && r.file) out.push(['history'], [r.file])
+  else if (r.v === 'log') out.push([r.ref])
+  else if (r.v === 'commit') out.push([r.sha.slice(0, 8)])
+  else if (r.v === 'wip') out.push(['uncommitted'])
+  else if (r.v === 'dir' || r.v === 'file') {
+    out.push(['files', link(r.repo, 'f', '')])
+    const parts = (r.v === 'dir' ? r.dir.replace(/\/$/, '') : r.path).split('/').filter(Boolean)
+    parts.forEach((p, i) => out.push([p, i < parts.length - 1 || r.v === 'file' ? link(r.repo, 'f', parts.slice(0, i + 1).join('/') + '/') : null]))
+    if (r.v === 'file') out[out.length - 1][1] = null
+  }
+  return out
+}
+
+function App() {
+  const [route, setRoute] = useState(parseRoute)
+  const [notes, setNotes] = useState({ text: '', root: '', path: '' })
+  const [open, setOpen] = useState(null)
+  const [toast, setToast] = useState(null)
+  const [wrap, setWrapState] = useState(() => { try { return localStorage.getItem('vt.wrap') !== '0' } catch { return true } })
+
+  const loadNotes = () => api('/api/notes').then(setNotes, e => setToast('notes: ' + e.message))
+  useEffect(() => {
+    loadNotes()
+    const onHash = e => {
+      try { scrolls.set(new URL(e.oldURL).hash, scrollY) } catch {}
+      setRoute(parseRoute()); setOpen(null); loadNotes()
+    }
+    const onShow = () => document.visibilityState === 'visible' && loadNotes()
+    addEventListener('hashchange', onHash)
+    document.addEventListener('visibilitychange', onShow)
+    return () => { removeEventListener('hashchange', onHash); document.removeEventListener('visibilitychange', onShow) }
+  }, [])
+  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t) } }, [toast])
+
+  const list = useMemo(() => parseNotes(notes.text), [notes.text])
+  const index = useMemo(() => {
+    const m = new Map()
+    for (const n of list) if (n.path) { const k = n.path + ':' + n.line; m.set(k, [...(m.get(k) || []), n]) }
+    return m
+  }, [list])
+
+  const ctx = {
+    ...notes, list, open, setOpen, wrap,
+    flash: setToast,
+    setWrap: w => { setWrapState(w); try { localStorage.setItem('vt.wrap', w ? '1' : '0') } catch {} },
+    lookup: at => (index.get(at.path + ':' + at.line) || []).filter(n => revMatches(n.rev, at)),
+    save: async (remove, add) => {
+      const body = {}
+      if (remove != null) body.remove = remove
+      if (add) body.add = add
+      try {
+        const r = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }))
+        if (j.text != null) setNotes(j)
+        if (!r.ok) { setToast(j.error); return false }
+        setOpen(null)
+        return true
+      } catch (e) { setToast(e.message); return false }
+    },
+  }
+
+  const crumbs = crumbsFor(route)
+  useEffect(() => { document.title = [...crumbs.map(c => c[0]).slice(-2).reverse(), 'vibe-tracker'].join(' · ') }, [location.hash])
+
+  const r = route
+  const view = r.v === 'repos' ? html`<${ReposView} />`
+    : r.v === 'notes' ? html`<${NotesView} />`
+    : r.v === 'repo' ? html`<${RepoView} repo=${r.repo} />`
+    : r.v === 'log' ? html`<${LogView} repo=${r.repo} gitRef=${r.ref} file=${r.file || ''} />`
+    : r.v === 'commit' ? html`<${CommitView} repo=${r.repo} sha=${r.sha} />`
+    : r.v === 'wip' ? html`<${WipView} repo=${r.repo} />`
+    : r.v === 'dir' ? html`<${DirView} repo=${r.repo} dir=${r.dir} />`
+    : html`<${FileView} repo=${r.repo} path=${r.path} line=${r.line} />`
+
+  return html`<${Ctx.Provider} value=${ctx}>
+    <header class="top">
+      <a class="brand" href="#"><i></i>vibe-tracker</a>
+      <nav class="crumbs">${crumbs.map(([label, href], i) => [
+        html`<span class="sep">/</span>`,
+        href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,
+      ])}</nav>
+      <a class=${'notes-btn' + (list.length ? '' : ' none')} href="#notes">${list.length} ${list.length === 1 ? 'note' : 'notes'}</a>
+    </header>
+    <main key=${location.hash.replace(/:L\d+$/, '')}>${view}</main>
+    ${toast && html`<div class="toast" role="status" onClick=${() => setToast(null)}>${toast}</div>`}
+  <//>`
+}
+
+render(html`<${App} />`, document.getElementById('app'))

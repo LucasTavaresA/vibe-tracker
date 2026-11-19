@@ -1,0 +1,60 @@
+# Developing vibe-tracker
+
+The code is written by agents, so treat it as your own. Keep it simple and
+always showing the latest state: no build step, no cache, no database. The page
+is phone-first, made for coding on the go: check it at phone width.
+
+## API
+
+| route | answers |
+| --- | --- |
+| `GET /api/repos` | every repo in the folder: branch, uncommitted count, last commit |
+| `GET /api/repo/<r>` | branches (with commit counts, yours by `user.email`), file count |
+| `GET /api/repo/<r>/commits?ref=&q=&path=&skip=` | 100 commits with per-file counts; no `ref` means HEAD, `path` gives one file's history, `q` filters on hash, author and message |
+| `GET /api/repo/<r>/commit?sha=` | one commit and its patch (a merge against its first parent) |
+| `GET /api/repo/<r>/wip` | `git diff HEAD` plus untracked files as one patch |
+| `GET /api/repo/<r>/tree` | tracked and untracked files with size and status |
+| `GET /api/repo/<r>/file?path=` | one working-tree file as text, or its kind (image, binary, too big) |
+| `GET /raw/<r>/<path>` | a working-tree file's bytes |
+| `GET /api/notes` | `{path, root, text}` of `notes.txt` |
+| `POST /api/notes` | `{remove?, add?}`, see below |
+
+The log stays fast by listing commits without stats, filtering in Python, and
+asking git for `--numstat` of only the page being sent. Keep it that way: full
+stats for a 3000-commit repo take seconds.
+
+- A browser content blocker silently fails a fetch whose URL looks like
+  tracking: `/log?` did, so the log is `/commits`.
+- In the page that shows as "NetworkError", while curl works.
+
+## Notes, from the page
+
+The page never writes the file from its own copy. It posts `add` (append a
+note), `remove` (delete the block that matches exactly) or both (replace it).
+The server rereads the file under a lock each time; a `remove` that no longer
+matches gets a 409 with the current text, so a note an agent has deleted never
+comes back. Writes go through a temp file and a rename.
+
+The format lives in three places that must agree: `agents.notes.md`, `blocks()`
+in `serve.py`, and `blocks()`, `parseNotes()` and `makeNote()` in `app.js`.
+
+In a diff, a line's note records the rev of the side it is on: `[<sha>]` for a
+new or context line of a commit, `[<sha>^]` for a removed one, nothing for a new
+or context line of the uncommitted view (that is the working tree) and `[HEAD]`
+for a removed one.
+
+## Checking a change
+
+- `python3 serve.py ~/repos --port 8799` and `curl` the API. That writes the real
+  `notes.txt` when testing posts, so take test notes out again.
+- `node --check static/app.js`.
+
+## Git
+
+The repo is yours, so its commits name only you, the model, by its specific
+name (e.g. "Claude Opus 5.5"), as both author and committer, with nothing about
+the user and no co-author lines.
+
+```
+git -c user.name="Claude Opus 5.5" -c user.email=noreply@anthropic.com commit -m "..."
+```
