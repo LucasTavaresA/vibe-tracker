@@ -14,7 +14,7 @@ is phone-first, made for coding on the go: check it at phone width.
 | `GET /api/repo/<r>/commit?sha=` | one commit and its patch (a merge against its first parent) |
 | `GET /api/repo/<r>/wip` | `git diff HEAD` plus untracked files as one patch |
 | `GET /api/repo/<r>/tree` | tracked and untracked files with size and status |
-| `GET /api/repo/<r>/file?path=` | one working-tree file as text, or its kind (image, binary, too big) |
+| `GET /api/repo/<r>/file?path=&rev=` | one working-tree file as text, or its kind (image, binary, too big); with `rev`, that commit's version, which fills in the lines a commit's diff leaves out |
 | `GET /raw/<r>/<path>` | a working-tree file's bytes |
 | `GET /api/notes` | `{path, root, text}` of the notes file |
 | `POST /api/notes` | `{remove?, add?}`, see below |
@@ -37,6 +37,9 @@ comes back. Writes go through a temp file and a rename.
 
 The format lives in three places that must agree: `agents.notes.md`, `blocks()`
 in `serve.py`, and `blocks()`, `parseNotes()` and `makeNote()` in `app.js`.
+
+A diff's hidden lines (the ↕ rows, and "whole file") are read from the new
+side, the commit or the working tree, and noted like context lines.
 
 In a diff, a line's note records the rev of the side it is on: `[<sha>]` for a
 new or context line of a commit, `[<sha>^]` for a removed one, nothing for a new

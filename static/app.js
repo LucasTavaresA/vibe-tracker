@@ -249,6 +249,9 @@ function parsePatch(text) {
     if (hm) {
       o = +hm[1]; n = +hm[3]
       h = { head: line, ro: hm[2] == null ? 1 : +hm[2], rn: hm[4] == null ? 1 : +hm[4], lines: [] }
+      // the new-side lines the hunk covers, n0 up to n1; a count of 0 numbers the line before
+      h.n0 = h.rn ? n : n + 1
+      h.n1 = h.n0 + h.rn
       f.hunks.push(h)
     }
     else if (line.startsWith('--- ')) { const p = unquote(line.slice(4)); if (p === '/dev/null') f.st = 'added'; else f.old = p.replace(/^a\//, '') }
@@ -488,20 +491,64 @@ function WrapToggle() {
   return html`<button class=${'act' + (c.wrap ? ' on' : '')} onClick=${() => c.setWrap(!c.wrap)}>wrap</button>`
 }
 
+// The lines a diff leaves out between its hunks are unchanged, so they are
+// the same on both sides; they are read from the new side (the commit, or the
+// working tree) and noted like any context line. Gap k sits before hunk k, and
+// gap hunks.length runs from the last hunk to the end of the file.
+function gapOf(f, k, total) {
+  const from = k ? f.hunks[k - 1].n1 : 1
+  const to = k < f.hunks.length ? f.hunks[k].n0 - 1 : total ?? Infinity
+  return { from, to }
+}
+
 function DiffFile({ repo, f, side, start }) {
   const c = useContext(Ctx)
   const [open, setOpen] = useState(start)
+  const [src, setSrc] = useState(null)        // the new side's lines, read on the first expand
+  const [shown, setShown] = useState(() => new Set())
   if (open) prepareHunks(f)
   useLayoutEffect(paintSoon)
   const oldAt = l => ({ path: `${c.root}/${repo}/${f.old}`, line: l.o, rev: side.del, full: side.full && side.full + '^' })
   const newAt = l => ({ path: `${c.root}/${repo}/${f.new}`, line: l.n, rev: side.add, full: side.full })
   const label = { added: 'new', deleted: 'deleted', renamed: 'renamed' }[f.st]
+  const grows = !f.bin && f.hunks.length > 0 && f.st !== 'added' && f.st !== 'deleted'
+  const gaps = f.hunks.length + 1
+  const whole = grows && src && shown.size === gaps
+  const reveal = async ks => {
+    try {
+      if (!src) {
+        const d = await api(`/api/repo/${E(repo)}/file?` + qs({ path: f.new, rev: side.full }))
+        if (d.kind !== 'text') throw new Error(`${f.new} is ${d.kind === 'big' ? 'too big to show' : 'not text'}`)
+        const lines = d.text.split('\n').map(l => l.replace(/\r$/, ''))
+        if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
+        setSrc({ lines, htm: highlight(lines, langOf(f.new)) })
+      }
+      setShown(s => new Set([...s, ...ks]))
+    } catch (e) { c.flash(e.message) }
+  }
+  const gapRows = k => {
+    const h = f.hunks[k], g = gapOf(f, k, src && src.lines.length)
+    const n = g.to - g.from + 1
+    if (h && (!grows || n <= 0)) return html`<div class="r h"><span class="ln">⋯</span><code>${h.head}</code></div>`
+    if (!grows || n <= 0) return null
+    if (src && shown.has(k)) {
+      const out = []
+      for (let i = g.from; i <= g.to; i++) {
+        out.push(html`<${Line} n=${i} sign=" " htm=${src.htm[i - 1]} text=${src.lines[i - 1]} at=${newAt({ n: i })} />`)
+      }
+      return out
+    }
+    return html`<div class="r h grow" role="button" title="show the hidden lines" onClick=${() => reveal([k])}>
+      <span class="ln">↕</span><code>${h ? h.head : 'the rest of the file'}${isFinite(n) ? ` · ${plural(n, 'line')}` : ''}</code></div>`
+  }
   return html`<div class=${'file' + (open ? '' : ' shut')}>
     <div class="fhead">
       <button onClick=${() => setOpen(!open)}>${open ? '▾ ' : '▸ '}<b>${f.st === 'renamed' ? `${f.old} → ${f.new}` : f.path}</b></button>
       ${label && html`<span class="chip">${label}</span>`}
       <span class="add">+${f.add}</span><span class="del">−${f.del}</span>
       <span class="links">
+        ${open && grows && html`<button onClick=${() => whole ? setShown(new Set()) : reveal([...Array(gaps).keys()])}>
+          ${whole ? 'changes only' : 'whole file'}</button>`}
         ${f.st !== 'deleted' && html`<a href=${link(repo, 'f', f.new)}>file</a>`}
         <a href=${link(repo, 'history', f.path)}>history</a>
       </span>
@@ -509,12 +556,13 @@ function DiffFile({ repo, f, side, start }) {
     ${open && html`<div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap')}>
       ${f.bin && html`<div class="r h"><span class="ln"></span><code>binary file, not shown</code></div>`}
       ${!f.bin && !f.hunks.length && html`<div class="r h"><span class="ln"></span><code>no changes to the text (mode or name only)</code></div>`}
-      ${f.hunks.map(h => [
-        html`<div class="r h"><span class="ln">⋯</span><code>${h.head}</code></div>`,
+      ${f.hunks.map((h, k) => [
+        gapRows(k),
         h.lines.map(l => l.t === '-'
           ? html`<${Line} kind="d" n=${l.o} sign="-" htm=${l.h} x=${l.x} text=${l.s} at=${oldAt(l)} />`
           : html`<${Line} kind=${l.t === '+' ? 'a' : ''} n=${l.n} sign=${l.t === '+' ? '+' : ' '} htm=${l.h} x=${l.x} text=${l.s} at=${newAt(l)} />`),
       ])}
+      ${gapRows(f.hunks.length)}
     </div></div>`}
   </div>`
 }

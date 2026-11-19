@@ -209,6 +209,7 @@ input,textarea{font:inherit;color:var(--ink)}
 .fhead b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .fhead .links{margin-left:auto;display:flex;gap:10px}
 .fhead .links a{text-decoration:none}
+.fhead .links button{color:var(--accent-ink)}
 .file.shut .fhead{border-bottom:0}
 .scroller{overflow-x:auto;container-type:inline-size}
 .rows{font-family:var(--mono);font-size:12px;line-height:1.6;min-width:100%}
@@ -233,6 +234,9 @@ input,textarea{font:inherit;color:var(--ink)}
 .rows.nowrap .r.d .ln{background:var(--del-wash)}
 .r.h{background:var(--sunken);color:var(--accent-ink)}
 .r.h code{color:var(--accent-ink)}
+.r.grow{cursor:pointer;touch-action:manipulation}
+.r.grow:hover,.r.grow:active{background:var(--accent-wash)}
+.r.grow .ln{color:var(--accent-ink)}
 .r.hot,.rows.nowrap .r.hot .ln{background:var(--accent-wash)}
 .r.noted .ln{color:var(--mark);font-weight:600;box-shadow:inset 3px 0 0 var(--mark)}
 ::highlight(x-add){background-color:var(--add-strong)}

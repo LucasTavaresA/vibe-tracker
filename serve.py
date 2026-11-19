@@ -268,6 +268,24 @@ def inside(path, rel):
     return full
 
 
+def read_blob(path, rev, rel):
+    """One file as it was at a commit, for filling in the lines a diff leaves out."""
+    if not SHA.match(rev):
+        raise Fail(400, "not a commit hash: " + rev)
+    spec = rev + ":" + rel
+    size = git(path, "cat-file", "-s", "--end-of-options", spec).strip()
+    if not size.isdigit():
+        raise Fail(404, "no file %s at %s" % (rel, rev[:8]))
+    size = int(size)
+    if size > TEXT_MAX:
+        return {"kind": "big", "size": size}
+    data = subprocess.run(["git", "--no-optional-locks", "-C", path, "cat-file", "blob", spec],
+                          capture_output=True).stdout
+    if b"\0" in data[:8192]:
+        return {"kind": "bin", "size": size}
+    return {"kind": "text", "size": size, "text": data.decode("utf-8", "replace")}
+
+
 def read_file(path, rel):
     full = inside(path, rel)
     if not os.path.isfile(full):
@@ -403,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
                 if rest == ["tree"]:
                     return self.json(200, tree(path))
                 if rest == ["file"]:
+                    if q.get("rev"):
+                        return self.json(200, read_blob(path, q["rev"], q.get("path", "")))
                     return self.json(200, read_file(path, q.get("path", "")))
             raise Fail(404, "not found")
         except Fail as e:
