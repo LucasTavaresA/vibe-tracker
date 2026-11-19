@@ -206,6 +206,7 @@ input,textarea{font:inherit;color:var(--ink)}
   font-family:var(--mono);font-size:11.5px;padding:8px 9px;
   background:var(--sunken);color:var(--muted);border-bottom:1px solid var(--line);
 }
+.fhead .tw{width:16px;height:16px;margin:0 5px 0 -2px;vertical-align:-3px}
 .fhead b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .fhead .links{margin-left:auto;display:flex;gap:10px}
 .fhead .links a{text-decoration:none}
@@ -237,6 +238,7 @@ input,textarea{font:inherit;color:var(--ink)}
 .r.grow{cursor:pointer;touch-action:manipulation}
 .r.grow:hover,.r.grow:active{background:var(--accent-wash)}
 .r.grow .ln{color:var(--accent-ink)}
+.r .ln .gl{width:13px;height:13px;margin-top:3px}
 .r.hot,.rows.nowrap .r.hot .ln{background:var(--accent-wash)}
 .r.noted .ln{color:var(--mark);font-weight:600;box-shadow:inset 3px 0 0 var(--mark)}
 ::highlight(x-add){background-color:var(--add-strong)}
