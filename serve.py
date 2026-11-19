@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Serve a phone-friendly view of every git repo in a folder, and its notes file.
+"""Serve a phone-friendly view of the git repos in a folder, or of one repo, and its notes file.
 
     python3 serve.py ~/repos --open
+    python3 serve.py ~/repos/app --open
+
+A folder's repos are its direct subdirectories with a .git; nothing deeper is looked at.
 
 Nothing is cached: every request runs git, so a reload is always current.
 The page lives in static/ and is read on every request too, so editing it needs
@@ -62,9 +65,13 @@ def git(repo, *args, ok=(0,)):
     return r.stdout.decode("utf-8", "replace")
 
 
-def repo_path(root, name):
+def is_repo(path):
+    return os.path.isdir(os.path.join(path, ".git"))
+
+
+def repo_path(root, only, name):
     path = os.path.join(root, name)
-    if "/" in name or name.startswith(".") or not os.path.isdir(os.path.join(path, ".git")):
+    if "/" in name or name.startswith(".") or (only and name != only) or not is_repo(path):
         raise Fail(404, "no repo named " + name)
     return path
 
@@ -93,11 +100,11 @@ def status(repo):
     return out
 
 
-def repos(root):
+def repos(root, only):
     found = []
-    for name in sorted(os.listdir(root)):
+    for name in [only] if only else sorted(os.listdir(root)):
         path = os.path.join(root, name)
-        if not os.path.isdir(os.path.join(path, ".git")):
+        if not is_repo(path):
             continue
         last = git(path, "log", "-1", "--format=%ad" + US + "%s",
                    "--date=format:%Y-%m-%d %H:%M").strip().split(US)
@@ -359,14 +366,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         parts = [unquote(p) for p in url.path.split("/")[1:]]
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
-        root = self.server.root
+        root, only = self.server.root, self.server.only
         try:
             if url.path in ("/", "/index.html"):
                 return self.static("index.html")
             if parts[0] == "static":
                 return self.static("/".join(parts[1:]))
             if parts[0] == "raw" and len(parts) > 2:
-                full = inside(repo_path(root, parts[1]), "/".join(parts[2:]))
+                full = inside(repo_path(root, only, parts[1]), "/".join(parts[2:]))
                 if not os.path.isfile(full):
                     raise Fail(404, "no file")
                 with open(full, "rb") as fh:
@@ -376,11 +383,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise Fail(404, "not found")
             what = parts[1:]
             if what == ["repos"]:
-                return self.json(200, {"root": tilde(root), "repos": repos(root)})
+                return self.json(200, {"root": tilde(root), "only": only, "repos": repos(root, only)})
             if what == ["notes"]:
                 return self.json(200, self.notes(read_notes()))
             if len(what) >= 2 and what[0] == "repo":
-                path = repo_path(root, what[1])
+                path = repo_path(root, only, what[1])
                 rest = what[2:]
                 if not rest:
                     return self.json(200, repo_info(path, what[1]))
@@ -449,21 +456,27 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Serve the repos in a folder on %s." % HOST)
-    ap.add_argument("repos", help="the folder whose subdirectories are the repos, e.g. ~/repos")
+    ap = argparse.ArgumentParser(description="Serve the repos in a folder, or one repo, on %s." % HOST)
+    ap.add_argument("repos", help="a repo, or a folder whose subdirectories are repos, e.g. ~/repos")
     ap.add_argument("--open", action="store_true", help="open the page in the browser")
     ap.add_argument("--port", type=int, default=PORT, help="default %d" % PORT)
     args = ap.parse_args()
     root = os.path.abspath(os.path.expanduser(args.repos))
     if not os.path.isdir(root):
         sys.exit("no such directory: " + args.repos)
+    # a repo is served as the only repo of its parent folder, so every path and
+    # note stays <root>/<repo>/<file> either way
+    only = None
+    if is_repo(root):
+        root, only = os.path.split(root)
     try:
         server = ThreadingHTTPServer((HOST, args.port), Handler)
     except OSError as e:
         sys.exit("cannot listen on %s:%d — %s (already running?)" % (HOST, args.port, e.strerror))
-    server.root = root
+    server.root, server.only = root, only
     url = "http://%s:%d/" % (HOST, args.port)
-    print("vibe-tracker on %s · repos in %s · notes in %s" % (url, tilde(root), tilde(NOTES)), flush=True)
+    what = "repo " + tilde(os.path.join(root, only)) if only else "repos in " + tilde(root)
+    print("vibe-tracker on %s · %s · notes in %s" % (url, what, tilde(NOTES)), flush=True)
     if args.open:
         opener = shutil.which("termux-open-url") or shutil.which("xdg-open")
         if opener:

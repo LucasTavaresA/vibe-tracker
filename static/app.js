@@ -378,9 +378,11 @@ const Fail = ({ err }) => html`<div class="page"><div class="err">${err}</div></
 function ReposView() {
   const c = useContext(Ctx)
   const { data, err } = useApi('/api/repos')
+  // serving one repo: home is that repo, and replace keeps back from bouncing here
+  useEffect(() => { if (data && data.only) location.replace(link(data.only)) }, [data])
   useRestore(!!data)
   if (err) return html`<${Fail} err=${err} />`
-  if (!data) return html`<${Loading} />`
+  if (!data || data.only) return html`<${Loading} />`
   return html`<div class="page">
     <div class="lead"><h1>Repos</h1><p>${plural(data.repos.length, 'repo')} in ${data.root}</p></div>
     <div class="list">${data.repos.map(r => {

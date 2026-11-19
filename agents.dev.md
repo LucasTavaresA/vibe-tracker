@@ -8,7 +8,7 @@ is phone-first, made for coding on the go: check it at phone width.
 
 | route | answers |
 | --- | --- |
-| `GET /api/repos` | every repo in the folder: branch, uncommitted count, last commit |
+| `GET /api/repos` | the repos served, branch, uncommitted count, last commit; `only` names the repo when serving one |
 | `GET /api/repo/<r>` | branches (with commit counts, yours by `user.email`), file count |
 | `GET /api/repo/<r>/commits?ref=&q=&path=&skip=` | 100 commits with per-file counts; no `ref` means HEAD, `path` gives one file's history, `q` filters on hash, author and message |
 | `GET /api/repo/<r>/commit?sha=` | one commit and its patch (a merge against its first parent) |
