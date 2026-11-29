@@ -6,6 +6,7 @@ an AI agent.
 ```fish
 python3 serve.py ~/repos --open
 python3 serve.py ~/repos --open --port 8800   # on a port of your choosing
+python3 serve.py ~/repos --open --output ~/notes.txt   # notes in a file of your choosing
 ```
 
 That serves http://127.0.0.1:8765/ and opens it. Give it a folder to show the
@@ -19,8 +20,7 @@ state. An edit to the page (`static/`) shows on a reload, and an edit to
 
 Tap a line number to leave a note on that line. "edit line"
 adds a replacement for the line under the note. The notes go into
-`notes.txt` in the folder the server was started from, or the file given with
-`--output`, plain text, one per block:
+`notes.txt` beside `serve.py`, plain text, one per block:
 
 ```
 ~/repos/app/README.md:3: shorter

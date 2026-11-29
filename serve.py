@@ -10,8 +10,8 @@ Nothing is cached: every request runs git, so a reload is always current.
 The page lives in static/ and is read on every request too, so editing it needs
 a reload; editing this file needs a restart.
 
-Notes are plain text in notes.txt where the server was started, or the file given
-with --output (see agents.notes.md).
+Notes are plain text in notes.txt beside this script, or the file given with
+--output (see agents.notes.md).
 The page only ever adds a note or removes one exact note, never rewrites the
 file from its own copy, so a note an agent deleted stays deleted.
 """
@@ -483,8 +483,8 @@ def main():
     ap.add_argument("--open", action="store_true", help="open the page in the browser")
     ap.add_argument("--port", type=int,
                     help="listen on this port only; default the first free one from %d" % PORT)
-    ap.add_argument("-o", "--output", default="notes.txt",
-                    help="the notes file, default notes.txt in the current directory")
+    ap.add_argument("-o", "--output", default=os.path.join(HERE, "notes.txt"),
+                    help="the notes file, default notes.txt beside this script")
     args = ap.parse_args()
     global NOTES
     NOTES = os.path.abspath(os.path.expanduser(args.output))
