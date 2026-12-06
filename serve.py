@@ -68,7 +68,7 @@ def git(repo, *args, ok=(0,)):
 
 
 def is_repo(path):
-    return os.path.isdir(os.path.join(path, ".git"))
+    return os.path.exists(os.path.join(path, ".git"))
 
 
 def repo_path(root, only, name):
