@@ -232,9 +232,12 @@ input,textarea{font:inherit;color:var(--ink)}
 }
 .fhead .tw{width:16px;height:16px;margin:0 5px 0 -2px;vertical-align:-3px}
 .fhead b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
-.fhead .links{margin-left:auto;display:flex;gap:10px}
-.fhead .links a{text-decoration:none}
-.fhead .links button{color:var(--accent-ink)}
+.fhead .links{margin-left:auto;display:flex;gap:6px}
+.fhead .links a,.fhead .links button{
+  color:var(--accent-ink);text-decoration:none;white-space:nowrap;
+  background:var(--panel);border:1px solid var(--line-2);border-radius:3px;padding:1px 7px;
+}
+.fhead .links a:hover,.fhead .links button:hover{color:var(--ink);border-color:var(--faint)}
 .file.shut .fhead{border-bottom:0}
 /* .file no longer clips its corners, so its head rounds its own */
 .fhead{border-radius:2px 2px 0 0}
