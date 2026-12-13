@@ -42,6 +42,16 @@ suggested change:
 <note-p0m4>
 this was still true, put it back
 </note-p0m4>
+
+~/repos/app: [7dd7e7a]
+<note-r8d2>
+say why
+
+suggested change in commit message:
+Parse the config once
+
+save() parsed the file a second time to read one key.
+</note-r8d2>
 ```
 
 - A note is its address line, `<note-ID>` on the line right after it, the
@@ -53,6 +63,8 @@ this was still true, put it back
 - The address is `<file>:<line>:`, or `<file>:<from>-<to>:` for a run of lines
   (both ends included), and an optional `[rev]`. `<file>` is the full path and
   lines count from 1. The note is about all the lines in the run.
+- An address with a repo and no line, `<repo>: [<sha>]`, is a note on that
+  commit itself.
 - `[rev]` says which version of the file the line number is in:
   - no rev: the working tree, as it was when the note was written
   - `[7dd7e7a]`: that commit's version, `git show 7dd7e7a:<path>`
@@ -62,6 +74,9 @@ this was still true, put it back
 - A body can end with `suggested change:` and lines that each start with `-` or
   `+`. That is the user's edit of the noted lines: the `-` lines are the noted
   lines as they were, and the `+` lines, in order, replace all of them.
+- A note on a commit can end with `suggested change in commit message:` and,
+  from the next line up to `</note-ID>`, the whole message the user wants that
+  commit to have, exactly as it should read.
 - Line numbers go stale as files change. When the file has moved on since the
   note, find the lines by the `-` lines, the note and its rev, not by the
   numbers.

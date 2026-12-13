@@ -54,6 +54,9 @@ on both sides, so it has an address on each; a tap notes it on the new side.
 The run's notes and composer sit under its last line. A drag let go anywhere
 but the number pressed keeps the selection as it stands, even one line.
 
+A note on a commit itself (`CommitNotes`) has no line in its address. "edit
+message" starts one holding the commit's whole message.
+
 In a diff, a line's note records the rev of the side it is on: `[<sha>]` for a
 new or context line of a commit, `[<sha>^]` for a removed one, nothing for a new
 or context line of the uncommitted view (that is the working tree) and `[HEAD]`

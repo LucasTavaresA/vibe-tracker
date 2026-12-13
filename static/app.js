@@ -76,15 +76,18 @@ function parseRoute() {
 //   -the noted lines
 //   +what replaces them
 //   </note-k3f9>
+// A note on a commit itself has no line, `~/repos/<repo>: [rev]`, and its body
+// can end with "suggested change in commit message:" and the whole message.
 // The body is what the composer's box shows. The format is explained to agents
 // in agents.notes.md; keep the two in step.
 
-const ADDR_RE = /^(.+?):(\d+)(?:-(\d+))?:(?: \[([0-9a-f]{4,40}\^?|HEAD)\])?$/
+const ADDR_RE = /^(.+?)(?::(\d+)(?:-(\d+))?)?:(?: \[([0-9a-f]{4,40}\^?|HEAD)\])?$/
 const OPEN_RE = /^<note-([0-9a-z]+)>$/
 const CHANGE = 'suggested change:'
+const MESSAGE = 'suggested change in commit message:'
 
-// a note's address; `to` is the last line of a run
-const where = at => `${at.path}:${at.line}${at.to > at.line ? '-' + at.to : ''}:${at.rev ? ` [${at.rev}]` : ''}`
+// a note's address; `to` is the last line of a run, and line 0 is the commit itself
+const where = at => `${at.path}${at.line ? ':' + at.line + (at.to > at.line ? '-' + at.to : '') : ''}:${at.rev ? ` [${at.rev}]` : ''}`
 
 function blocks(text) {   // the same split serve.py makes, so a block matches byte for byte
   const lines = text.split('\n').map(l => l.trimEnd())
@@ -104,22 +107,26 @@ function blocks(text) {   // the same split serve.py makes, so a block matches b
   return out
 }
 
-// A body's text, and its suggested change: the lines after the last
+// A body's text, and what it suggests: a commit message, everything after
+// "suggested change in commit message:", or a change, the lines after the last
 // "suggested change:" when every one of them starts with - or +.
 function splitChange(body) {
-  const lines = body.split('\n'), i = lines.lastIndexOf(CHANGE)
+  const lines = body.split('\n'), m = lines.indexOf(MESSAGE)
+  if (m >= 0) return { text: lines.slice(0, m).join('\n').trim(), change: null,
+                       message: lines.slice(m + 1).join('\n').replace(/^\n+|\n+$/g, '') }
+  const i = lines.lastIndexOf(CHANGE)
   const change = i < 0 ? [] : lines.slice(i + 1)
-  if (!change.length || change.some(l => !/^[-+]/.test(l))) return { text: body.trim(), change: null }
-  return { text: lines.slice(0, i).join('\n').trim(), change }
+  if (!change.length || change.some(l => !/^[-+]/.test(l))) return { text: body.trim(), change: null, message: null }
+  return { text: lines.slice(0, i).join('\n').trim(), change, message: null }
 }
 
 function parseNotes(text) {
   return blocks(text).map(raw => {
     const lines = raw.split('\n'), m = lines[0].match(ADDR_RE), o = lines.length > 1 && lines[1].match(OPEN_RE)
-    if (!m || !o) return { raw, path: null, line: 0, to: 0, rev: null, id: null, body: raw, text: raw, change: null }
+    if (!m || !o) return { raw, path: null, line: 0, to: 0, rev: null, id: null, body: raw, text: raw, change: null, message: null }
     const end = lines[lines.length - 1] === `</note-${o[1]}>` ? -1 : undefined
     const body = lines.slice(2, end).join('\n')
-    const line = +m[2], to = Math.max(line, +(m[3] || m[2]))
+    const line = +(m[2] || 0), to = Math.max(line, +(m[3] || line))
     return { raw, path: m[1], line, to, rev: m[4] || null, id: o[1], body, ...splitChange(body) }
   })
 }
@@ -149,6 +156,7 @@ function revMatches(r, at) {
 function noteHref(n, root) {
   if (!n.path || !n.path.startsWith(root + '/')) return null
   const rest = n.path.slice(root.length + 1), i = rest.indexOf('/')
+  if (!n.line) return i < 0 && n.rev && n.rev !== 'HEAD' ? link(rest, 'c', n.rev) : null
   if (i < 0) return null
   const repo = rest.slice(0, i), path = rest.slice(i + 1)
   if (!n.rev) return link(repo, 'f', path) + ':L' + n.line
@@ -377,12 +385,15 @@ function EditDiff({ lines }) {
   </div>`
 }
 
+const Message = ({ text }) => html`<div class="sugg"><div class="lbl">suggested message</div><pre class="raw">${text}</pre></div>`
+
 function NoteView({ note, onEdit }) {
   const c = useContext(Ctx)
   const [armed, setArmed] = useState(false)
   return html`<div class="nt pin">
     ${note.text && html`<div class="txt">${note.text}</div>`}
     ${note.change && html`<${EditDiff} lines=${note.change} />`}
+    ${note.message != null && html`<${Message} text=${note.message} />`}
     <div class="btns">
       <button class="btn" onClick=${onEdit}>edit</button>
       <button class="btn danger" onClick=${() => armed ? c.save(note.raw, null) : setArmed(true)}>${armed ? 'really remove' : 'remove'}</button>
@@ -390,18 +401,23 @@ function NoteView({ note, onEdit }) {
   </div>`
 }
 
-function Composer({ at, lines, note }) {
+// `lines` are the noted lines' text, for a suggested change; `orig` is the
+// commit's message, for a note on a commit
+function Composer({ at, lines, orig, note, seed = '' }) {
   const c = useContext(Ctx)
   // the box holds the note's body exactly as it goes between its tags
-  const [body, setBody] = useState(note ? note.body : '')
+  const [body, setBody] = useState(note ? note.body : seed)
   const [busy, setBusy] = useState(false)
   const box = useRef()
   useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
-  const { text: words, change } = splitChange(body)
+  const { text: words, change, message } = splitChange(body)
+  const on = change || message != null
   const go = async () => {
-    // a change that leaves the lines as they were says nothing
+    // a change that leaves the lines, or the message, as they were says nothing
     const side = t => change.filter(l => l[0] === t).map(l => l.slice(1)).join('\n')
-    const b = change && side('-') === side('+') ? words : body
+    const tidy = t => t.split('\n').map(l => l.trimEnd()).join('\n').trim()
+    const same = change ? side('-') === side('+') : message != null && orig != null && tidy(message) === tidy(orig)
+    const b = same ? words : body
     if (!b.trim()) return
     setBusy(true)
     await c.save(note ? note.raw : null, makeNote(at, note ? note.id : newId(c.text + '\n' + b), b))
@@ -409,7 +425,8 @@ function Composer({ at, lines, note }) {
   }
   const toggle = () => {
     const mark = t => lines.map(l => t + l).join('\n')
-    setBody(change ? words : `${words}${words ? '\n\n' : ''}${CHANGE}\n${mark('-')}\n${mark('+')}`)
+    const add = lines ? `${CHANGE}\n${mark('-')}\n${mark('+')}` : `${MESSAGE}\n${orig}`
+    setBody(on ? words : `${words}${words ? '\n\n' : ''}${add}`)
     requestAnimationFrame(() => { const t = box.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } })
   }
   const keys = ev => {
@@ -423,7 +440,8 @@ function Composer({ at, lines, note }) {
       onInput=${e => setBody(e.target.value)} onKeyDown=${keys} />
     <div class="btns">
       <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
-      <button class=${'btn' + (change ? ' on' : '')} onClick=${toggle}>${change ? 'drop edit' : lines.length > 1 ? 'edit lines' : 'edit line'}</button>
+      ${(lines || orig != null) && html`<button class=${'btn' + (on ? ' on' : '')} onClick=${toggle}>
+        ${on ? 'drop edit' : !lines ? 'edit message' : lines.length > 1 ? 'edit lines' : 'edit line'}</button>`}
       <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
     </div>
   </div>`
@@ -445,7 +463,7 @@ function ReposView() {
   return html`<div class="page">
     <div class="lead"><h1>Repos</h1><p>${plural(data.repos.length, 'repo')} in ${data.root}</p></div>
     <div class="list">${data.repos.map(r => {
-      const notes = c.list.filter(n => n.path && n.path.startsWith(`${c.root}/${r.n}/`)).length
+      const notes = c.list.filter(n => n.path && (n.path + '/').startsWith(`${c.root}/${r.n}/`)).length
       return html`<a class="card" href=${link(r.n)}>
         <div class="name">${r.n} <span class="chip ok">${r.b}</span>
           ${r.dirty > 0 && html`<span class="chip warn">${r.dirty} uncommitted</span>`}
@@ -638,7 +656,25 @@ function Diff({ repo, patch, side }) {
   })
 }
 
+// Notes on a commit itself, under its message; a new one starts out holding
+// the whole message, ready to be rewritten.
+function CommitNotes({ repo, k }) {
+  const c = useContext(Ctx)
+  const at = { path: `${c.root}/${repo}`, line: 0, to: 0, rev: k.h }
+  const msg = k.s + (k.b ? '\n\n' + k.b : '')
+  const key = 'msg:' + k.H
+  const open = c.open && c.open.key === key ? c.open : null
+  const here = c.list.filter(n => n.path === at.path && !n.line && n.rev && n.rev !== 'HEAD' && !n.rev.endsWith('^') && k.H.startsWith(n.rev))
+  return html`<div class="cnotes">
+    ${here.map(note => open && open.note === note
+      ? html`<${Composer} key=${note.raw} at=${at} orig=${msg} note=${note} />`
+      : html`<${NoteView} key=${note.raw} note=${note} onEdit=${() => c.setOpen({ key, note })} />`)}
+    ${open && !open.note && html`<${Composer} key="new" at=${at} orig=${msg} seed=${`${MESSAGE}\n${msg}`} />`}
+  </div>`
+}
+
 function CommitView({ repo, sha }) {
+  const c = useContext(Ctx)
   const { data: k, err } = useApi(`/api/repo/${E(repo)}/commit?` + qs({ sha }))
   useRestore(!!k)
   if (err) return html`<${Fail} err=${err} />`
@@ -651,8 +687,10 @@ function CommitView({ repo, sha }) {
       <span class=${'chip' + (k.pushed ? ' ok' : ' warn')}>${k.pushed ? 'pushed' : 'local only'}</span></div>
     <div class="acts">
       <${WrapToggle} />
+      ${c.root && html`<button class="act" onClick=${() => c.setOpen(c.open && c.open.key === 'msg:' + k.H && !c.open.note ? null : { key: 'msg:' + k.H })}>edit message</button>`}
       ${k.pushed && k.u && html`<a class="act" href=${`${k.u}/commit/${k.H}`} target="_blank" rel="noopener">web ↗</a>`}
     </div>
+    <${CommitNotes} repo=${repo} k=${k} />
     ${k.cut && html`<div class="cut">this patch is over 8 MB; only its start is shown</div>`}
     <${Diff} repo=${repo} patch=${k.p} side=${{ add: k.h, del: k.h + '^', full: k.H }} />
   </div>`
@@ -773,6 +811,7 @@ function NotesView() {
             ${loc && (href ? html`<a class="loc" href=${href}>${loc}</a>` : html`<span class="loc">${loc}</span>`)}
             ${n.text && html`<div class="txt">${n.text}</div>`}
             ${n.change && html`<${EditDiff} lines=${n.change} />`}
+            ${n.message != null && html`<${Message} text=${n.message} />`}
             <div class="btns"><button class="btn danger" onClick=${() => armed === n.raw ? c.save(n.raw, null) : setArmed(n.raw)}>
               ${armed === n.raw ? 'really remove' : 'remove'}</button></div>
           </div>`
@@ -826,7 +865,7 @@ function App() {
   const index = useMemo(() => {
     const m = new Map()
     for (const n of list) {
-      if (!n.path) continue
+      if (!n.path || !n.line) continue
       for (let l = n.line; l <= Math.min(n.to, n.line + 5000); l++) { const k = n.path + ':' + l; m.set(k, [...(m.get(k) || []), n]) }
     }
     return m
