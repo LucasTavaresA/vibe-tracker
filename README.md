@@ -18,9 +18,10 @@ state. An edit to the page (`static/`) shows on a reload, and an edit to
 
 ## Notes
 
-Tap a line number to leave a note on that line. The box holds the note exactly
-as it is written to the file, and "edit line" adds a suggested change for the
-line to it. The notes go into `notes.txt` beside `serve.py`, as plain text:
+Tap a line number to leave a note on that line, or drag the mouse over line
+numbers to note several. The box holds the note exactly as it is written to the
+file, and "edit line" adds a suggested change for the lines to it. The notes go
+into `notes.txt` beside `serve.py`, as plain text:
 
 ```
 ~/repos/app/README.md:3:

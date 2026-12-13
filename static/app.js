@@ -68,22 +68,23 @@ function parseRoute() {
 
 // ---------- notes file --------------------------------------------------------
 // One note is its address, then its body between tags that carry its ID:
-//   ~/repos/<repo>/<path>:<line>: [rev]
+//   ~/repos/<repo>/<path>:<line>: [rev]      or <from>-<to> for a run of lines
 //   <note-k3f9>
 //   text, as the user wrote it
 //
 //   suggested change:
-//   -the noted line
-//   +what replaces it
+//   -the noted lines
+//   +what replaces them
 //   </note-k3f9>
 // The body is what the composer's box shows. The format is explained to agents
 // in agents.notes.md; keep the two in step.
 
-const ADDR_RE = /^(.+?):(\d+):(?: \[([0-9a-f]{4,40}\^?|HEAD)\])?$/
+const ADDR_RE = /^(.+?):(\d+)(?:-(\d+))?:(?: \[([0-9a-f]{4,40}\^?|HEAD)\])?$/
 const OPEN_RE = /^<note-([0-9a-z]+)>$/
 const CHANGE = 'suggested change:'
 
-const where = at => `${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}`
+// a note's address; `to` is the last line of a run
+const where = at => `${at.path}:${at.line}${at.to > at.line ? '-' + at.to : ''}:${at.rev ? ` [${at.rev}]` : ''}`
 
 function blocks(text) {   // the same split serve.py makes, so a block matches byte for byte
   const lines = text.split('\n').map(l => l.trimEnd())
@@ -115,10 +116,11 @@ function splitChange(body) {
 function parseNotes(text) {
   return blocks(text).map(raw => {
     const lines = raw.split('\n'), m = lines[0].match(ADDR_RE), o = lines.length > 1 && lines[1].match(OPEN_RE)
-    if (!m || !o) return { raw, path: null, line: 0, rev: null, id: null, body: raw, text: raw, change: null }
+    if (!m || !o) return { raw, path: null, line: 0, to: 0, rev: null, id: null, body: raw, text: raw, change: null }
     const end = lines[lines.length - 1] === `</note-${o[1]}>` ? -1 : undefined
     const body = lines.slice(2, end).join('\n')
-    return { raw, path: m[1], line: +m[2], rev: m[3] || null, id: o[1], body, ...splitChange(body) }
+    const line = +m[2], to = Math.max(line, +(m[3] || m[2]))
+    return { raw, path: m[1], line, to, rev: m[4] || null, id: o[1], body, ...splitChange(body) }
   })
 }
 
@@ -273,9 +275,12 @@ function parsePatch(text) {
     if (hm) {
       o = +hm[1]; n = +hm[3]
       h = { head: line, ro: hm[2] == null ? 1 : +hm[2], rn: hm[4] == null ? 1 : +hm[4], lines: [] }
-      // the new-side lines the hunk covers, n0 up to n1; a count of 0 numbers the line before
+      // the lines the hunk covers, n0 up to n1 on the new side and o0 up to o1
+      // on the old; a count of 0 numbers the line before
       h.n0 = h.rn ? n : n + 1
       h.n1 = h.n0 + h.rn
+      h.o0 = h.ro ? o : o + 1
+      h.o1 = h.o0 + h.ro
       f.hunks.push(h)
     }
     else if (line.startsWith('--- ')) { const p = unquote(line.slice(4)); if (p === '/dev/null') f.st = 'added'; else f.old = p.replace(/^a\//, '') }
@@ -324,21 +329,45 @@ function prepareHunks(f) {
 
 // ---------- lines, and the notes under them ---------------------------------------------
 
-function Line({ kind = '', n, sign, htm, x, at, text, hot, id }) {
+// Dragging the mouse over line numbers selects every line between, but a
+// note's address is on one side of one file (a path at a rev), so the note
+// covers only the selected lines on that side; its notes and composer sit
+// under its last line. A diff's context line is on both sides, so it has a
+// second address, `alt`, on the old side. A tap notes it on the first.
+const sideOf = at => at.path + '\n' + (at.rev || '')
+const keyOn = (side, line) => { const i = side.lastIndexOf('\n'); return `${side.slice(0, i)}:${line}:${side.slice(i + 1)}` }
+const keyOf = (at, line) => keyOn(sideOf(at), line)
+// a selection's lines on each side it has lines on: {side: [from, to]}
+const spans = o => o.spans || { [o.side]: [o.from, o.to] }
+
+function Line({ kind = '', n, sign, htm, x, at, alt, text, hot, id }) {
   const c = useContext(Ctx)
-  const key = `${at.path}:${at.line}:${at.rev || ''}`
-  const here = c.lookup(at)
-  const open = c.open && c.open.key === key ? c.open : null
+  const ways = (alt ? [at, alt] : [at]).map(a => ({ at: a, side: sideOf(a), key: keyOf(a, a.line), here: c.lookup(a) }))
+  for (const w of ways) c.rows.set(w.side + '\n' + w.at.line, text ?? '')
+  const mine = c.open && ways.find(w => w.key === c.open.key)
+  const open = mine ? c.open : null
+  const sel = c.sel && ways.some(w => { const r = spans(c.sel)[w.side]; return r && w.at.line >= r[0] && w.at.line <= r[1] })
+  const noted = ways.some(w => w.here.length)
+  const run = (w, from) => ({ ...w.at, line: from, to: w.at.line })
+  const texts = (w, from) => Array.from({ length: w.at.line - from + 1 }, (_, i) => c.rows.get(w.side + '\n' + (from + i)) ?? '')
+  const down = ev => {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !c.root) return
+    ev.preventDefault()
+    c.drag(ev.currentTarget)
+  }
+  const [w0, w1] = ways
   return [
-    html`<div class=${`r ${kind}${here.length ? ' noted' : ''}${hot ? ' hot' : ''}`} id=${id}>
-      <button class="ln" title="note on this line" onClick=${() => c.root && c.setOpen(open && !open.note ? null : { key })}>${n}</button>
+    html`<div class=${`r ${kind}${noted ? ' noted' : ''}${hot ? ' hot' : ''}${sel ? ' sel' : ''}`} id=${id}
+      data-s=${w0.side} data-n=${at.line} data-s2=${w1 && w1.side} data-n2=${w1 && w1.at.line}>
+      <button class="ln" title="note on this line, or drag for several" onPointerDown=${down}
+        onClick=${() => c.root && c.setOpen(open && !open.note ? null : { key: w0.key, side: w0.side, from: at.line, to: at.line })}>${n}</button>
       ${sign != null && html`<span class="sg">${sign}</span>`}
       <code data-x=${x} data-k=${sign} dangerouslySetInnerHTML=${{ __html: htm || '' }} />
     </div>`,
-    ...here.map(note => open && open.note === note
-      ? html`<${Composer} key=${note.raw} at=${at} text=${text} note=${note} />`
-      : html`<${NoteView} key=${note.raw} note=${note} onEdit=${() => c.setOpen({ key, note })} />`),
-    open && !open.note && html`<${Composer} key="new" at=${at} text=${text} />`,
+    ...ways.flatMap(w => w.here.filter(note => note.to === w.at.line).map(note => open && open.note === note
+      ? html`<${Composer} key=${note.raw} at=${run(w, note.line)} lines=${texts(w, note.line)} note=${note} />`
+      : html`<${NoteView} key=${note.raw} note=${note} onEdit=${() => c.setOpen({ key: w.key, side: w.side, from: note.line, to: note.to, note })} />`)),
+    open && !open.note && html`<${Composer} key=${'new' + open.from} at=${run(mine, open.from)} lines=${texts(mine, open.from)} />`,
   ]
 }
 
@@ -361,7 +390,7 @@ function NoteView({ note, onEdit }) {
   </div>`
 }
 
-function Composer({ at, text, note }) {
+function Composer({ at, lines, note }) {
   const c = useContext(Ctx)
   // the box holds the note's body exactly as it goes between its tags
   const [body, setBody] = useState(note ? note.body : '')
@@ -370,17 +399,17 @@ function Composer({ at, text, note }) {
   useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
   const { text: words, change } = splitChange(body)
   const go = async () => {
-    // a change that leaves the line as it was says nothing
-    const same = change && change.length === 2 && change[0][0] === '-' && change[1] === '+' + change[0].slice(1)
-    const b = same ? words : body
+    // a change that leaves the lines as they were says nothing
+    const side = t => change.filter(l => l[0] === t).map(l => l.slice(1)).join('\n')
+    const b = change && side('-') === side('+') ? words : body
     if (!b.trim()) return
     setBusy(true)
     await c.save(note ? note.raw : null, makeNote(at, note ? note.id : newId(c.text + '\n' + b), b))
     setBusy(false)
   }
   const toggle = () => {
-    const line = text ?? ''
-    setBody(change ? words : `${words}${words ? '\n\n' : ''}${CHANGE}\n-${line}\n+${line}`)
+    const mark = t => lines.map(l => t + l).join('\n')
+    setBody(change ? words : `${words}${words ? '\n\n' : ''}${CHANGE}\n${mark('-')}\n${mark('+')}`)
     requestAnimationFrame(() => { const t = box.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } })
   }
   const keys = ev => {
@@ -394,7 +423,7 @@ function Composer({ at, text, note }) {
       onInput=${e => setBody(e.target.value)} onKeyDown=${keys} />
     <div class="btns">
       <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
-      <button class=${'btn' + (change ? ' on' : '')} onClick=${toggle}>${change ? 'drop edit' : 'edit line'}</button>
+      <button class=${'btn' + (change ? ' on' : '')} onClick=${toggle}>${change ? 'drop edit' : lines.length > 1 ? 'edit lines' : 'edit line'}</button>
       <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
     </div>
   </div>`
@@ -555,13 +584,14 @@ function DiffFile({ repo, f, side, start }) {
   }
   const gapRows = k => {
     const h = f.hunks[k], g = gapOf(f, k, src && src.lines.length)
+    const shift = k ? f.hunks[k - 1].o1 - f.hunks[k - 1].n1 : 0     // old line minus new line here
     const n = g.to - g.from + 1
     if (h && (!grows || n <= 0)) return html`<div class="r h"><span class="ln">⋯</span><code>${h.head}</code></div>`
     if (!grows || n <= 0) return null
     if (src && shown.has(k)) {
       const out = []
       for (let i = g.from; i <= g.to; i++) {
-        out.push(html`<${Line} n=${i} sign=" " htm=${src.htm[i - 1]} text=${src.lines[i - 1]} at=${newAt({ n: i })} />`)
+        out.push(html`<${Line} n=${i} sign=" " htm=${src.htm[i - 1]} text=${src.lines[i - 1]} at=${newAt({ n: i })} alt=${oldAt({ o: i + shift })} />`)
       }
       return out
     }
@@ -587,7 +617,8 @@ function DiffFile({ repo, f, side, start }) {
         gapRows(k),
         h.lines.map(l => l.t === '-'
           ? html`<${Line} kind="d" n=${l.o} sign="-" htm=${l.h} x=${l.x} text=${l.s} at=${oldAt(l)} />`
-          : html`<${Line} kind=${l.t === '+' ? 'a' : ''} n=${l.n} sign=${l.t === '+' ? '+' : ' '} htm=${l.h} x=${l.x} text=${l.s} at=${newAt(l)} />`),
+          : html`<${Line} kind=${l.t === '+' ? 'a' : ''} n=${l.n} sign=${l.t === '+' ? '+' : ' '} htm=${l.h} x=${l.x} text=${l.s} at=${newAt(l)}
+              alt=${l.t === ' ' ? oldAt(l) : null} />`),
       ])}
       ${gapRows(f.hunks.length)}
     </div></div>`}
@@ -772,6 +803,8 @@ function App() {
   const [route, setRoute] = useState(parseRoute)
   const [notes, setNotes] = useState({ text: '', root: '', path: '' })
   const [open, setOpen] = useState(null)
+  const [dragged, setDragged] = useState(null)     // the run the mouse is picking
+  const rows = useRef(new Map()).current           // side + line → the text each Line shows
   const [toast, setToast] = useState(null)
   const [wrap, setWrapState] = useState(() => { try { return localStorage.getItem('vt.wrap') !== '0' } catch { return true } })
 
@@ -780,7 +813,7 @@ function App() {
     loadNotes()
     const onHash = e => {
       try { scrolls.set(new URL(e.oldURL).hash, scrollY) } catch {}
-      setRoute(parseRoute()); setOpen(null); loadNotes()
+      setRoute(parseRoute()); setOpen(null); rows.clear(); loadNotes()
     }
     const onShow = () => document.visibilityState === 'visible' && loadNotes()
     addEventListener('hashchange', onHash)
@@ -792,12 +825,58 @@ function App() {
   const list = useMemo(() => parseNotes(notes.text), [notes.text])
   const index = useMemo(() => {
     const m = new Map()
-    for (const n of list) if (n.path) { const k = n.path + ':' + n.line; m.set(k, [...(m.get(k) || []), n]) }
+    for (const n of list) {
+      if (!n.path) continue
+      for (let l = n.line; l <= Math.min(n.to, n.line + 5000); l++) { const k = n.path + ':' + l; m.set(k, [...(m.get(k) || []), n]) }
+    }
     return m
   }, [list])
 
+  // Press on a line number and drag: every row of the file from that one to
+  // the one under the pointer is selected, as long as no line between is
+  // hidden. The note goes on the new side if they hold an added line (and
+  // leaves the removed ones out), else on the old side if they hold a removed
+  // one, else on the line pressed's own side.
+  const drag = btn => {
+    const row = btn.closest('.r'), all = [...row.closest('.rows').querySelectorAll('.r[data-n]')], i = all.indexOf(row)
+    const pick = el => {
+      const j = all.indexOf(el)
+      if (j < 0) return null
+      const run = all.slice(Math.min(i, j), Math.max(i, j) + 1), span = {}, count = {}
+      for (const r of run) for (const [s, n] of [[r.dataset.s, +r.dataset.n], [r.dataset.s2, +r.dataset.n2]]) {
+        if (!s) continue
+        span[s] = span[s] ? [Math.min(span[s][0], n), Math.max(span[s][1], n)] : [n, n]
+        count[s] = (count[s] || 0) + 1
+      }
+      for (const s in span) if (span[s][1] - span[s][0] + 1 !== count[s]) return null
+      const add = run.find(r => r.classList.contains('a')), del = run.find(r => r.classList.contains('d'))
+      const side = (add || del || row).dataset.s
+      return { side, from: span[side][0], to: span[side][1], spans: span }
+    }
+    let cur = pick(row)
+    setDragged(cur)
+    const move = ev => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.r[data-n]')
+      const next = el && pick(el)
+      if (!next || JSON.stringify(next) === JSON.stringify(cur)) return
+      cur = next
+      setDragged(cur)
+    }
+    const up = ev => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      setDragged(null)
+      // let go on the number pressed, it is a plain tap, which the button's
+      // click handles; anywhere else, the run as it stands is kept, even one line
+      if (ev.target.closest?.('.ln') !== btn) setOpen({ key: keyOn(cur.side, cur.to), ...cur })
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+  }
+
   const ctx = {
-    ...notes, list, open, setOpen, wrap,
+    ...notes, list, open, setOpen, wrap, rows, drag,
+    sel: dragged || (open && open.side ? open : null),
     flash: setToast,
     setWrap: w => { setWrapState(w); try { localStorage.setItem('vt.wrap', w ? '1' : '0') } catch {} },
     lookup: at => (index.get(at.path + ':' + at.line) || []).filter(n => revMatches(n.rev, at)),

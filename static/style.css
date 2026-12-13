@@ -240,6 +240,7 @@ input,textarea{font:inherit;color:var(--ink)}
 .r.grow .ln{color:var(--accent-ink)}
 .r .ln .gl{width:13px;height:13px;margin-top:3px}
 .r.hot,.rows.nowrap .r.hot .ln{background:var(--accent-wash)}
+.r.sel,.rows.nowrap .r.sel .ln{background:var(--mark-wash)}
 .r.noted .ln{color:var(--mark);font-weight:600;box-shadow:inset 3px 0 0 var(--mark)}
 ::highlight(x-add){background-color:var(--add-strong)}
 ::highlight(x-del){background-color:var(--del-strong)}

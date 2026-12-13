@@ -27,6 +27,17 @@ suggested change:
 why this version?
 </note-m2c8>
 
+~/repos/app/src/cli.py:10-12:
+<note-w5t1>
+one line is enough
+
+suggested change:
+-if not args.path:
+-    print("give a path")
+-    sys.exit(1)
++if not args.path: sys.exit("give a path")
+</note-w5t1>
+
 ~/repos/app/TODO.md:18: [7dd7e7a^]
 <note-p0m4>
 this was still true, put it back
@@ -39,8 +50,9 @@ this was still true, put it back
   file. Only `</note-ID>` with the same ID ends a note. Everything between the
   two tags is the body, exactly as the user wrote it: it can hold blank lines,
   code, and even text that looks like a tag or another note.
-- The address is `<file>:<line>:` and an optional `[rev]`. `<file>` is the full
-  path and `<line>` counts from 1.
+- The address is `<file>:<line>:`, or `<file>:<from>-<to>:` for a run of lines
+  (both ends included), and an optional `[rev]`. `<file>` is the full path and
+  lines count from 1. The note is about all the lines in the run.
 - `[rev]` says which version of the file the line number is in:
   - no rev: the working tree, as it was when the note was written
   - `[7dd7e7a]`: that commit's version, `git show 7dd7e7a:<path>`
@@ -48,10 +60,11 @@ this was still true, put it back
     `git show 7dd7e7a^:<path>`
   - `[HEAD]`: a line removed by uncommitted changes, numbered in HEAD
 - A body can end with `suggested change:` and lines that each start with `-` or
-  `+`. That is the user's edit of the noted line: the `-` line is the noted
-  line as it was, and the `+` lines, in order, replace it.
+  `+`. That is the user's edit of the noted lines: the `-` lines are the noted
+  lines as they were, and the `+` lines, in order, replace all of them.
 - Line numbers go stale as files change. When the file has moved on since the
-  note, find the line by its `-` line, the note and its rev, not by the number.
+  note, find the lines by the `-` lines, the note and its rev, not by the
+  numbers.
 
 ## Reading the file
 
