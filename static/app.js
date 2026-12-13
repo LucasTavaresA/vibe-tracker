@@ -970,14 +970,38 @@ function App() {
     }
     let cur = pick(row)
     setDragged(cur)
-    const move = ev => {
-      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.r[data-n]')
+    // where the pointer is, and the band under the top bar and above the
+    // screen's bottom where the page scrolls on by itself
+    let x = 0, y = 0, raf = 0
+    const ZONE = 60
+    const edges = () => [document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0, innerHeight]
+    const follow = () => {
+      const [top, bottom] = edges()
+      const el = document.elementFromPoint(x, Math.min(Math.max(y, top + 1), bottom - 1))?.closest('.r[data-n]')
       const next = el && pick(el)
       if (!next || JSON.stringify(next) === JSON.stringify(cur)) return
       cur = next
       setDragged(cur)
     }
+    // held near the top or the bottom, the page scrolls that way, faster the
+    // nearer the edge, and the run follows the rows that pass under the pointer
+    const roll = () => {
+      raf = 0
+      const [top, bottom] = edges()
+      const d = y < top + ZONE ? y - top - ZONE : y > bottom - ZONE ? y - bottom + ZONE : 0
+      if (!d) return
+      scrollBy(0, Math.max(-ZONE, Math.min(ZONE, d)) / 4)
+      follow()
+      raf = requestAnimationFrame(roll)
+    }
+    const move = ev => {
+      x = ev.clientX
+      y = ev.clientY
+      follow()
+      if (!raf) roll()
+    }
     const up = ev => {
+      cancelAnimationFrame(raf)
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', up)
       setDragged(null)

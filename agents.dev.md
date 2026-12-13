@@ -48,7 +48,9 @@ side, the commit or the working tree, and noted like context lines.
 Dragging over line numbers, with a mouse or a finger, selects every row of the
 file between, as long as no line between is hidden, since the composer reads
 their text from the rows shown. Where notes can be left the numbers don't scroll
-the page (`touch-action:none`); the code beside them does. The note is a run on
+the page (`touch-action:none`); the code beside them does. A drag held near the
+top bar or the screen's bottom scrolls the page that way, and the run follows
+the rows passing under it. The note is a run on
 one side of the file: the new side if the rows hold an added line (the removed
 ones are left out of it), else the old side if they hold a removed one, else the
 side of the line pressed. A diff's context line is on both sides, so it has an
