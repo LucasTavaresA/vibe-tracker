@@ -408,8 +408,23 @@ function Composer({ at, lines, orig, note, seed = '' }) {
   // the box holds the note's body exactly as it goes between its tags
   const [body, setBody] = useState(note ? note.body : seed)
   const [busy, setBusy] = useState(false)
-  const box = useRef()
+  const box = useRef(), root = useRef()
   useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
+  // An untouched composer on lines goes away on a click outside it and its
+  // lines. Both the press and the click must land outside, so a drag from a
+  // line number or a scroll doesn't count; a line number opens its own.
+  const untouched = useRef(true)
+  untouched.current = body === (note ? note.body : seed)
+  useEffect(() => {
+    if (!lines) return
+    const outside = t => !(root.current && root.current.contains(t)) && !t.closest?.('.r.sel, .r .ln')
+    let down = false
+    const press = ev => { down = outside(ev.target) }
+    const click = ev => { if (down && outside(ev.target) && untouched.current) c.setOpen(null) }
+    document.addEventListener('pointerdown', press, true)
+    document.addEventListener('click', click, true)
+    return () => { document.removeEventListener('pointerdown', press, true); document.removeEventListener('click', click, true) }
+  }, [])
   const { text: words, change, message } = splitChange(body)
   const on = change || message != null
   const go = async () => {
@@ -433,7 +448,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go() }
     if (ev.key === 'Escape') c.setOpen(null)
   }
-  return html`<div class="composer pin">
+  return html`<div class="composer pin" ref=${root}>
     <div class="loc">${where(at)}</div>
     <textarea ref=${box} class="body" spellcheck=${!change} autocapitalize=${change ? 'off' : 'sentences'}
       rows=${Math.max(3, Math.min(14, body.split('\n').length + 1))} placeholder="note for the agent" value=${body}

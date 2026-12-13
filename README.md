@@ -20,7 +20,8 @@ state. An edit to the page (`static/`) shows on a reload, and an edit to
 
 Tap a line number to leave a note on that line, or drag the mouse over line
 numbers to note several. The box holds the note exactly as it is written to the
-file, and "edit line" adds a suggested change for the lines to it. On a commit,
+file, and "edit line" adds a suggested change for the lines to it. A click
+anywhere else drops the box while nothing is typed in it. On a commit,
 "edit message" starts a note holding its whole message, for you to rewrite. The
 notes go into `notes.txt` beside `serve.py`, as plain text:
 
