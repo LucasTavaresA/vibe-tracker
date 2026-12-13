@@ -560,6 +560,20 @@ function LogView({ repo, gitRef, file }) {
   </div>`
 }
 
+// Only where notes can be left; style.css hides it on touch screens, where
+// dragging scrolls instead. Green + marks rise off its top and red - marks
+// sink off its bottom, each at its place, size and moment: [up, left %, delay s, px].
+const SPARKS = [
+  [1, 2, 0, 11], [1, 18, .9, 9], [1, 35, .4, 12], [1, 52, 1.3, 10], [1, 70, .2, 9], [1, 88, 1, 11],
+  [0, 8, .6, 10], [0, 26, 1.5, 12], [0, 44, .1, 9], [0, 62, 1.1, 11], [0, 80, .5, 10], [0, 96, 1.4, 9],
+]
+function DragHint() {
+  const c = useContext(Ctx)
+  return c.root && html`<div class="hint">Click a line number and drag to select multiple lines.${SPARKS.map(([up, x, d, px]) =>
+    html`<i class=${up ? 'spark up' : 'spark down'} aria-hidden="true"
+      style=${`left:${x}%;animation-delay:${d}s;font-size:${px}px`}>${up ? '+' : '-'}</i>`)}</div>`
+}
+
 function WrapToggle() {
   const c = useContext(Ctx)
   return html`<button class=${'act' + (c.wrap ? ' on' : '')} onClick=${() => c.setWrap(!c.wrap)}>wrap</button>`
@@ -690,6 +704,7 @@ function CommitView({ repo, sha }) {
       ${c.root && html`<button class="act" onClick=${() => c.setOpen(c.open && c.open.key === 'msg:' + k.H && !c.open.note ? null : { key: 'msg:' + k.H })}>edit message</button>`}
       ${k.pushed && k.u && html`<a class="act" href=${`${k.u}/commit/${k.H}`} target="_blank" rel="noopener">web ↗</a>`}
     </div>
+    <${DragHint} />
     <${CommitNotes} repo=${repo} k=${k} />
     ${k.cut && html`<div class="cut">this patch is over 8 MB; only its start is shown</div>`}
     <${Diff} repo=${repo} patch=${k.p} side=${{ add: k.h, del: k.h + '^', full: k.H }} />
@@ -705,6 +720,7 @@ function WipView({ repo }) {
     <div class="lead"><h1>Uncommitted</h1>
       <p>the working tree against HEAD${w.untracked ? `, with ${plural(w.untracked, 'new file')}` : ''}</p></div>
     <div class="acts"><${WrapToggle} /></div>
+    <${DragHint} />
     ${w.shown < w.untracked && html`<div class="cut">only the first ${w.shown} of ${w.untracked} new files are shown</div>`}
     ${w.cut && html`<div class="cut">this patch is over 8 MB; only its start is shown</div>`}
     <${Diff} repo=${repo} patch=${w.p} side=${{ add: null, del: 'HEAD', full: null }} />
@@ -789,6 +805,7 @@ function FileView({ repo, path, line }) {
       <a class="act" href=${link(repo, 'history', path)}>history</a>
       <a class="act" href=${rawUrl(repo, path)} target="_blank">raw ↗</a>
     </div>
+    <${DragHint} />
     ${body}
   </div>`
 }

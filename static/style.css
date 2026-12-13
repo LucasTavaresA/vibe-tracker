@@ -17,6 +17,8 @@
   --del:#9C3128;
   --del-wash:#FAE8E5;
   --del-strong:#F2C2BA;
+  --cut:#D81E1E;               /* selected removed lines */
+  --grow:#109A2E;              /* other selected lines */
   --mark:#7A4F86;
   --mark-wash:#F0E8F3;
   --mark-on:#FFFFFF;
@@ -56,6 +58,8 @@
     --del:#E59289;
     --del-wash:#2A1512;
     --del-strong:#5A2620;
+    --cut:#F04848;
+    --grow:#3AD660;
     --mark:#C09AD0;
     --mark-wash:#241A29;
     --mark-on:#140F18;
@@ -123,6 +127,26 @@ input,textarea{font:inherit;color:var(--ink)}
 .meta .warn{color:var(--amber)}
 .meta .nn{color:var(--mark)}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.hint{position:relative;width:fit-content;margin:12px 0 18px;color:var(--accent);font-size:13.5px;font-weight:600}
+/* green + marks rise off the hint and red - marks sink off it, and they pop
+   out of the left of the selected line numbers (a red - on removed ones);
+   with reduced motion only the colored text is left */
+.hint .spark,.rows .r.sel .ln::before{position:absolute;font-family:var(--mono);font-style:normal;font-weight:700;line-height:1;pointer-events:none;user-select:none;opacity:0}
+.hint .spark{animation:1.8s ease-out infinite}
+.hint .spark.up{top:-2px;color:var(--grow);animation-name:rise}
+.hint .spark.down{bottom:-2px;color:var(--cut);animation-name:sink}
+@keyframes rise{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:translateY(-4px) scale(1.15)}100%{opacity:0;transform:translateY(-13px) scale(.8)}}
+@keyframes sink{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:translateY(4px) scale(1.15)}100%{opacity:0;transform:translateY(13px) scale(.8)}}
+/* just outside the file's box, left of its border; .file and, when lines
+   wrap, .scroller let it show there. Unwrapped, the scroller clips, so it
+   sits inside the number's column instead. */
+.rows .r.sel .ln::before{content:"+";color:var(--grow);right:100%;top:4px;margin-right:3px;font-size:9px;animation:popout 1.6s ease-out infinite}
+.rows.nowrap .r.sel .ln::before{right:auto;left:2px;margin:0}
+.rows .r.sel:nth-child(even) .ln::before{animation-delay:.8s}
+.rows .r.d.sel .ln::before{content:"-";color:var(--cut)}
+@keyframes popout{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:translateX(-2px) scale(1.25)}100%{opacity:0;transform:translateX(-8px) scale(.8)}}
+@media (prefers-reduced-motion:reduce){.hint .spark,.rows .r.sel .ln::before{display:none}}
+@media (hover:none){.hint{display:none}}
 .act{
   font-family:var(--mono);font-size:11.5px;color:var(--muted);text-decoration:none;
   border:1px solid var(--line);padding:5px 9px;border-radius:3px;white-space:nowrap;
@@ -200,7 +224,7 @@ input,textarea{font:inherit;color:var(--ink)}
 .st.gone{color:var(--del);background:var(--del-wash)}
 
 /* ---- code: files and diffs share one row layout ---- */
-.file{border:1px solid var(--line);border-radius:3px;background:var(--panel);margin-top:10px;overflow:hidden}
+.file{border:1px solid var(--line);border-radius:3px;background:var(--panel);margin-top:10px;display:flow-root;overflow:clip;overflow-clip-margin:24px}
 .fhead{
   display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;width:100%;
   font-family:var(--mono);font-size:11.5px;padding:8px 9px;
@@ -212,14 +236,18 @@ input,textarea{font:inherit;color:var(--ink)}
 .fhead .links a{text-decoration:none}
 .fhead .links button{color:var(--accent-ink)}
 .file.shut .fhead{border-bottom:0}
+/* .file no longer clips its corners, so its head rounds its own */
+.fhead{border-radius:2px 2px 0 0}
+.file.shut .fhead{border-radius:2px}
 .scroller{overflow-x:auto;container-type:inline-size}
+.scroller:has(> .rows:not(.nowrap)){overflow:visible}
 .rows{font-family:var(--mono);font-size:12px;line-height:1.6;min-width:100%}
 .rows.nowrap{width:max-content}
 .r{display:flex;align-items:stretch}
 .r .ln{
   flex:0 0 auto;min-width:5ch;padding:0 .7ch 0 .6ch;text-align:right;color:var(--faint);
   font-variant-numeric:tabular-nums;font-size:11px;user-select:none;-webkit-user-select:none;
-  background:inherit;touch-action:manipulation;
+  background:inherit;touch-action:manipulation;position:relative;
   display:flex;justify-content:flex-end;align-items:flex-start;
 }
 .rows.nowrap .r .ln{position:sticky;left:0;z-index:1;background:var(--panel)}
@@ -240,7 +268,11 @@ input,textarea{font:inherit;color:var(--ink)}
 .r.grow .ln{color:var(--accent-ink)}
 .r .ln .gl{width:13px;height:13px;margin-top:3px}
 .r.hot,.rows.nowrap .r.hot .ln{background:var(--accent-wash)}
-.r.sel,.rows.nowrap .r.sel .ln{background:var(--mark-wash)}
+.r.sel,.rows.nowrap .r.sel .ln{background:var(--accent-wash)}
+/* a strip down the left of a selected line, for lines that wrap, where the
+   number only marks the first row */
+.rows .r.sel .ln,.rows.nowrap .r.sel .ln{color:var(--grow);font-weight:700;box-shadow:inset 3px 0 0 var(--grow)}
+.rows .r.d.sel .ln,.rows.nowrap .r.d.sel .ln{color:var(--cut);box-shadow:inset 3px 0 0 var(--cut)}
 .r.noted .ln{color:var(--mark);font-weight:600;box-shadow:inset 3px 0 0 var(--mark)}
 ::highlight(x-add){background-color:var(--add-strong)}
 ::highlight(x-del){background-color:var(--del-strong)}
