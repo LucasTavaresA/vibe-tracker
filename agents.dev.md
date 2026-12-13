@@ -11,10 +11,10 @@ is phone-first, made for coding on the go: check it at phone width.
 | `GET /api/repos` | the repos served, branch, uncommitted count, last commit; `only` names the repo when serving one |
 | `GET /api/repo/<r>` | branches (with commit counts, yours by `user.email`), file count |
 | `GET /api/repo/<r>/commits?ref=&q=&path=&skip=` | 100 commits with per-file counts; no `ref` means HEAD, `path` gives one file's history, `q` filters on hash, author and message |
-| `GET /api/repo/<r>/commit?sha=` | one commit and its patch (a merge against its first parent) |
+| `GET /api/repo/<r>/commit?sha=&patch=` | one commit and its patch (a merge against its first parent); `patch=0` leaves the patch out |
 | `GET /api/repo/<r>/wip` | `git diff HEAD` plus untracked files as one patch |
 | `GET /api/repo/<r>/tree` | tracked and untracked files with size and status |
-| `GET /api/repo/<r>/file?path=&rev=` | one working-tree file as text, or its kind (image, binary, too big); with `rev`, that commit's version, which fills in the lines a commit's diff leaves out |
+| `GET /api/repo/<r>/file?path=&rev=` | one working-tree file as text, or its kind (image, binary, too big); with `rev`, that commit's version, which fills in the lines a commit's diff leaves out; `rev` takes anything a note's `[rev]` holds |
 | `GET /raw/<r>/<path>` | a working-tree file's bytes |
 | `GET /api/notes` | `{path, root, text}` of the notes file |
 | `POST /api/notes` | `{remove?, add?}`, see below |

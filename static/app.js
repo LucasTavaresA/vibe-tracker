@@ -153,12 +153,20 @@ function revMatches(r, at) {
   return r.endsWith('^') === at.full.endsWith('^') && at.full.startsWith(r.replace(/\^$/, ''))
 }
 
-function noteHref(n, root) {
+// What a note is on, in the repos served: lines of `path` in `repo`, or with no
+// path the commit `rev` itself. Null when it is on neither.
+function noteTarget(n, root) {
   if (!n.path || !n.path.startsWith(root + '/')) return null
   const rest = n.path.slice(root.length + 1), i = rest.indexOf('/')
-  if (!n.line) return i < 0 && n.rev && n.rev !== 'HEAD' ? link(rest, 'c', n.rev) : null
-  if (i < 0) return null
-  const repo = rest.slice(0, i), path = rest.slice(i + 1)
+  if (!n.line) return i < 0 && n.rev && n.rev !== 'HEAD' && !n.rev.endsWith('^') ? { repo: rest, path: null } : null
+  return i < 0 ? null : { repo: rest.slice(0, i), path: rest.slice(i + 1) }
+}
+
+function noteHref(n, root) {
+  const t = noteTarget(n, root)
+  if (!t) return null
+  const { repo, path } = t
+  if (!path) return link(repo, 'c', n.rev)
   if (!n.rev) return link(repo, 'f', path) + ':L' + n.line
   if (n.rev === 'HEAD') return link(repo, 'wip')
   return link(repo, 'c', n.rev.replace(/\^$/, ''))
@@ -395,7 +403,7 @@ function NoteView({ note, onEdit }) {
     ${note.change && html`<${EditDiff} lines=${note.change} />`}
     ${note.message != null && html`<${Message} text=${note.message} />`}
     <div class="btns">
-      <button class="btn" onClick=${onEdit}>edit</button>
+      ${onEdit && html`<button class="btn" onClick=${onEdit}>edit</button>`}
       <button class="btn danger" onClick=${() => armed ? c.save(note.raw, null) : setArmed(true)}>${armed ? 'really remove' : 'remove'}</button>
     </div>
   </div>`
@@ -455,7 +463,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
       onInput=${e => setBody(e.target.value)} onKeyDown=${keys} />
     <div class="btns">
       <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
-      ${(lines || orig != null) && html`<button class=${'btn' + (on ? ' on' : '')} onClick=${toggle}>
+      ${(on || lines || orig != null) && html`<button class=${'btn' + (on ? ' on' : '')} onClick=${toggle}>
         ${on ? 'drop edit' : !lines ? 'edit message' : lines.length > 1 ? 'edit lines' : 'edit line'}</button>`}
       <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
     </div>
@@ -825,10 +833,32 @@ function FileView({ repo, path, line }) {
   </div>`
 }
 
+// A note edited from the notes page has no lines on screen, so it reads what
+// the composer offers to edit: the noted lines at the note's rev, or the
+// commit's message. Until then, or if they are gone, the body can still change.
+function NoteEditor({ note }) {
+  const c = useContext(Ctx)
+  const [got, setGot] = useState({})
+  useEffect(() => {
+    const t = noteTarget(note, c.root)
+    if (!t) return
+    let live = true
+    const base = `/api/repo/${E(t.repo)}/`
+    const ask = t.path
+      ? api(base + 'file?' + qs({ path: t.path, rev: note.rev })).then(d => {
+          const all = d.kind === 'text' ? d.text.split('\n').map(l => l.replace(/\r$/, '')) : []
+          return note.to <= all.length ? { lines: all.slice(note.line - 1, note.to) } : {}
+        })
+      : api(base + 'commit?' + qs({ sha: note.rev, patch: 0 })).then(k => ({ orig: k.s + (k.b ? '\n\n' + k.b : '') }))
+    ask.then(g => live && setGot(g), () => {})
+    return () => { live = false }
+  }, [])
+  return html`<${Composer} at=${note} note=${note} lines=${got.lines} orig=${got.orig} />`
+}
+
 function NotesView() {
   const c = useContext(Ctx)
   const [raw, setRaw] = useState(false)
-  const [armed, setArmed] = useState(null)
   return html`<div class="page">
     <div class="lead"><h1>Notes</h1><p>${plural(c.list.length, 'note')} in ${c.path}</p></div>
     <div class="acts">
@@ -839,13 +869,10 @@ function NotesView() {
       : html`<div class="list">${c.list.map(n => {
           const href = noteHref(n, c.root)
           const loc = n.path ? where(n) : ''
-          return html`<div class="ncard">
+          return html`<div class="ncard" key=${n.raw}>
             ${loc && (href ? html`<a class="loc" href=${href}>${loc}</a>` : html`<span class="loc">${loc}</span>`)}
-            ${n.text && html`<div class="txt">${n.text}</div>`}
-            ${n.change && html`<${EditDiff} lines=${n.change} />`}
-            ${n.message != null && html`<${Message} text=${n.message} />`}
-            <div class="btns"><button class="btn danger" onClick=${() => armed === n.raw ? c.save(n.raw, null) : setArmed(n.raw)}>
-              ${armed === n.raw ? 'really remove' : 'remove'}</button></div>
+            ${c.open && c.open.note === n ? html`<${NoteEditor} note=${n} />`
+              : html`<${NoteView} note=${n} onEdit=${n.path ? () => c.setOpen({ key: 'card', note: n }) : null} />`}
           </div>`
         })}</div>`}
   </div>`

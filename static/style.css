@@ -331,6 +331,8 @@ input,textarea{font:inherit;color:var(--ink)}
   background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mark);
   border-radius:3px;padding:9px;display:flex;flex-direction:column;gap:6px;
 }
+.ncard .nt,.ncard .composer{padding:0;background:none;border:0}
+.ncard .composer .loc{display:none}
 .ncard .loc{font-family:var(--mono);font-size:11px;overflow-wrap:anywhere;text-decoration:none}
 .ncard .txt{font-size:14px;white-space:pre-wrap}
 .ncard pre,.raw{

@@ -43,6 +43,7 @@ PATCH_MAX = 8 * 1024 * 1024
 UNTRACKED_MAX = 100         # untracked files shown in the uncommitted diff
 US, RS = "\x1f", "\x1e"
 SHA = re.compile(r"^[0-9a-f]{4,40}$")
+REV = re.compile(r"^(?:[0-9a-f]{4,40}\^?|HEAD)$")   # what a note's [rev] can hold
 
 notes_lock = threading.Lock()
 
@@ -212,7 +213,7 @@ def log(path, ref, q, file, skip):
     return {"total": len(commits), "skip": skip, "c": page}
 
 
-def commit(path, sha):
+def commit(path, sha, with_patch=True):
     if not SHA.match(sha):
         raise Fail(400, "not a commit hash: " + sha)
     meta = parse_log(git(path, "log", "-1", "--format=" + LOG_FMT, "--date=format:%Y-%m-%d %H:%M",
@@ -220,6 +221,8 @@ def commit(path, sha):
     if not meta:
         raise Fail(404, "no commit " + sha)
     c = meta[0]
+    if not with_patch:
+        return c
     # a merge is shown against its first parent, so every patch reads the same way
     patch = git(path, "show", "--format=", "--patch", "-M", "--no-color",
                 "--diff-merges=first-parent", "--end-of-options", c["H"])
@@ -270,8 +273,9 @@ def inside(path, rel):
 
 
 def read_blob(path, rev, rel):
-    """One file as it was at a commit, for filling in the lines a diff leaves out."""
-    if not SHA.match(rev):
+    """One file as it was at a commit, for filling in the lines a diff leaves out,
+    or at a note's rev, for the lines it is on."""
+    if not REV.match(rev):
         raise Fail(400, "not a commit hash: " + rev)
     spec = rev + ":" + rel
     size = git(path, "cat-file", "-s", "--end-of-options", spec).strip()
@@ -445,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(200, log(path, q.get("ref", ""), q.get("q", "").strip(),
                                               q.get("path", ""), int(q.get("skip", "0") or 0)))
                 if rest == ["commit"]:
-                    return self.json(200, commit(path, q.get("sha", "")))
+                    return self.json(200, commit(path, q.get("sha", ""), q.get("patch") != "0"))
                 if rest == ["wip"]:
                     return self.json(200, wip(path))
                 if rest == ["tree"]:
