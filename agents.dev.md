@@ -54,6 +54,14 @@ on both sides, so it has an address on each; a tap notes it on the new side.
 The run's notes and composer sit under its last line. A drag let go anywhere
 but the number pressed keeps the selection as it stands, even one line.
 
+A note box saves what was written in it when it goes away: a click outside it
+and its lines, another line number, another note's edit, another page. Only
+cancel and Escape throw it away, and an untouched or emptied box saves nothing.
+Nothing is written while typing, so an agent never reads a half-written note.
+`save()` in `App` doesn't close the box, since one saved as it goes away must
+leave open the box that replaced it, and notes answers are applied in the order
+they were asked for.
+
 A note on a commit itself (`CommitNotes`) has no line in its address. "edit
 message" starts one holding the commit's whole message.
 

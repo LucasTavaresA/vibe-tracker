@@ -418,34 +418,45 @@ function Composer({ at, lines, orig, note, seed = '' }) {
   const [busy, setBusy] = useState(false)
   const box = useRef(), root = useRef()
   useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
-  // An untouched composer on lines goes away on a click outside it and its
-  // lines. Both the press and the click must land outside, so a drag from a
-  // line number or a scroll doesn't count; a line number opens its own.
-  const untouched = useRef(true)
-  untouched.current = body === (note ? note.body : seed)
+  const { text: words, change, message } = splitChange(body)
+  const on = change || message != null
+  // what goes in the file: a change that leaves the lines, or the message, as
+  // they were says nothing; null when there is nothing to save
+  const side = t => change.filter(l => l[0] === t).map(l => l.slice(1)).join('\n')
+  const tidy = t => t.split('\n').map(l => l.trimEnd()).join('\n').trim()
+  const same = change ? side('-') === side('+') : message != null && orig != null && tidy(message) === tidy(orig)
+  const b = same ? words : body
+  const block = b.trim() ? makeNote(at, note ? note.id : newId(c.text + '\n' + b), b) : null
+  // Leaving the box any way but cancel saves what was written in it: a click
+  // outside it and its lines, another line number, or another page. The note
+  // reaches the file only then, so an agent never reads it half written. An
+  // untouched box, or one emptied, saves nothing.
+  const left = useRef(null), done = useRef(false)
+  left.current = body !== (note ? note.body : seed) ? block : null
   useEffect(() => {
-    if (!lines) return
+    // the press and the click must both land outside, so a drag from a line
+    // number or a scroll doesn't count; a line number opens its own box
     const outside = t => !(root.current && root.current.contains(t)) && !t.closest?.('.r.sel, .r .ln')
     let down = false
     const press = ev => { down = outside(ev.target) }
-    const click = ev => { if (down && outside(ev.target) && untouched.current) c.setOpen(null) }
+    const click = ev => { if (down && outside(ev.target)) c.setOpen(null) }
     document.addEventListener('pointerdown', press, true)
     document.addEventListener('click', click, true)
-    return () => { document.removeEventListener('pointerdown', press, true); document.removeEventListener('click', click, true) }
+    return () => {
+      document.removeEventListener('pointerdown', press, true)
+      document.removeEventListener('click', click, true)
+      if (!done.current && left.current) c.save(note ? note.raw : null, left.current)
+    }
   }, [])
-  const { text: words, change, message } = splitChange(body)
-  const on = change || message != null
   const go = async () => {
-    // a change that leaves the lines, or the message, as they were says nothing
-    const side = t => change.filter(l => l[0] === t).map(l => l.slice(1)).join('\n')
-    const tidy = t => t.split('\n').map(l => l.trimEnd()).join('\n').trim()
-    const same = change ? side('-') === side('+') : message != null && orig != null && tidy(message) === tidy(orig)
-    const b = same ? words : body
-    if (!b.trim()) return
+    if (!block) return
+    done.current = true
     setBusy(true)
-    await c.save(note ? note.raw : null, makeNote(at, note ? note.id : newId(c.text + '\n' + b), b))
+    if (await c.save(note ? note.raw : null, block)) return c.setOpen(null)
+    done.current = false
     setBusy(false)
   }
+  const cancel = () => { done.current = true; c.setOpen(null) }
   const toggle = () => {
     const mark = t => lines.map(l => t + l).join('\n')
     const add = lines ? `${CHANGE}\n${mark('-')}\n${mark('+')}` : `${MESSAGE}\n${orig}`
@@ -454,7 +465,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
   }
   const keys = ev => {
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go() }
-    if (ev.key === 'Escape') c.setOpen(null)
+    if (ev.key === 'Escape') cancel()
   }
   return html`<div class="composer pin" ref=${root}>
     <div class="loc">${where(at)}</div>
@@ -465,7 +476,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
       <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
       ${(on || lines || orig != null) && html`<button class=${'btn' + (on ? ' on' : '')} onClick=${toggle}>
         ${on ? 'drop edit' : !lines ? 'edit message' : lines.length > 1 ? 'edit lines' : 'edit line'}</button>`}
-      <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
+      <button class="btn" onClick=${cancel}>cancel</button>
     </div>
   </div>`
 }
@@ -906,7 +917,11 @@ function App() {
   const [toast, setToast] = useState(null)
   const [wrap, setWrapState] = useState(() => { try { return localStorage.getItem('vt.wrap') !== '0' } catch { return true } })
 
-  const loadNotes = () => api('/api/notes').then(setNotes, e => setToast('notes: ' + e.message))
+  // A note saved as its box goes away is posted while the next page reads the
+  // notes; whichever answers last, the page shows the one asked for last.
+  const asked = useRef({ sent: 0, shown: 0 }).current
+  const take = (n, j) => { if (n > asked.shown) { asked.shown = n; setNotes(j) } }
+  const loadNotes = () => { const n = ++asked.sent; api('/api/notes').then(j => take(n, j), e => setToast('notes: ' + e.message)) }
   useEffect(() => {
     loadNotes()
     const onHash = e => {
@@ -982,12 +997,12 @@ function App() {
       const body = {}
       if (remove != null) body.remove = remove
       if (add) body.add = add
+      const n = ++asked.sent
       try {
         const r = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }))
-        if (j.text != null) setNotes(j)
+        if (j.text != null) take(n, j)
         if (!r.ok) { setToast(j.error); return false }
-        setOpen(null)
         return true
       } catch (e) { setToast(e.message); return false }
     },
