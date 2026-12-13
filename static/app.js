@@ -665,8 +665,8 @@ function DiffFile({ repo, f, side, start }) {
       <span class="ln"><svg class="gl" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><code>${h ? h.head : 'the rest of the file'}${isFinite(n) ? ` · ${plural(n, 'line')}` : ''}</code></div>`
   }
   return html`<div class=${'file' + (open ? '' : ' shut')}>
-    <div class="fhead">
-      <button onClick=${() => setOpen(!open)}><svg class="tw" viewBox="0 0 16 16" aria-hidden="true"><path d=${open ? 'M2.5 5h11L8 12z' : 'M5 2.5v11l7-5.5z'} fill="currentColor"/></svg><b>${f.st === 'renamed' ? `${f.old} → ${f.new}` : f.path}</b></button>
+    <div class="fhead" onClick=${e => e.target.closest('.links a, .links button') || setOpen(!open)}>
+      <button aria-expanded=${open}><svg class="tw" viewBox="0 0 16 16" aria-hidden="true"><path d=${open ? 'M2.5 5h11L8 12z' : 'M5 2.5v11l7-5.5z'} fill="currentColor"/></svg><b>${f.st === 'renamed' ? `${f.old} → ${f.new}` : f.path}</b></button>
       ${label && html`<span class="chip">${label}</span>`}
       <span class="add">+${f.add}</span><span class="del">−${f.del}</span>
       <span class="links">
