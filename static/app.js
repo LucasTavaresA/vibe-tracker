@@ -1,9 +1,12 @@
 // vibe-tracker's page. No build step: serve.py hands this file out as it is, so
 // an edit here shows on the next reload. See agents.dev.md.
-import { html, render, useState, useEffect, useLayoutEffect, useMemo, useRef, createContext, useContext }
-  from './vendor/preact-htm.js'
+import { h, render, createContext } from 'preact'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useContext } from './vendor/preact-hooks.js'
+import htm from './vendor/htm.js'
 import hljs from './vendor/highlight.js'
-import { diffWordsWithSpace } from './vendor/diff.js'
+import { diffWordsWithSpace } from './vendor/diff/index.js'
+
+const html = htm.bind(h)
 
 // ---------- plumbing ----------------------------------------------------------
 

@@ -1,4 +1,7 @@
 Vendored, unmodified. Versions:
-  preact-htm.js  htm@3.1.1 preact/standalone.module.js (Apache-2.0; bundles preact, MIT)
-  highlight.js   @highlightjs/cdn-assets@11.10.0 es/highlight.min.js (BSD-3-Clause)
-  diff.js        diff@5.2.0 lib/index.mjs (BSD-3-Clause)
+  preact.js        preact@11.3.0 dist/preact.mjs (MIT)
+  preact-hooks.js  preact@11.3.0 hooks/dist/hooks.mjs (MIT), imports "preact",
+                   which the import map in index.html points at preact.js
+  htm.js           htm@3.1.1 dist/htm.mjs (Apache-2.0)
+  highlight.js     @highlightjs/cdn-assets@11.12.0 es/highlight.min.js (BSD-3-Clause)
+  diff/            diff@9.0.0 libesm/*.js (BSD-3-Clause)
