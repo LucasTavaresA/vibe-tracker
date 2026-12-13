@@ -688,8 +688,16 @@ function DiffFile({ repo, f, side, start }) {
           </span>${what}</div>`
     return src ? [...run(g.from, g.from + t - 1), row, ...run(g.to - b + 1, g.to)] : [row]
   }
+  // shut from its head stuck under the top bar, the file's top is above the
+  // screen, so the page goes back to it rather than to whatever followed it
+  const toggle = head => {
+    const file = head.closest('.file')
+    if (open && file.getBoundingClientRect().top < head.getBoundingClientRect().top - 1)
+      requestAnimationFrame(() => file.scrollIntoView({ block: 'start' }))
+    setOpen(!open)
+  }
   return html`<div class=${'file' + (open ? '' : ' shut')}>
-    <div class="fhead" onClick=${e => e.target.closest('.links a, .links button') || setOpen(!open)}>
+    <div class="fhead" onClick=${e => e.target.closest('.links a, .links button') || toggle(e.currentTarget)}>
       <button aria-expanded=${open}><svg class="tw" viewBox="0 0 16 16" aria-hidden="true"><path d=${open ? 'M2.5 5h11L8 12z' : 'M5 2.5v11l7-5.5z'} fill="currentColor"/></svg><b>${f.st === 'renamed' ? `${f.old} → ${f.new}` : f.path}</b></button>
       ${label && html`<span class="chip">${label}</span>`}
       <span class="add">+${f.add}</span><span class="del">−${f.del}</span>
@@ -992,11 +1000,13 @@ function App() {
     }
     let cur = pick(row)
     setDragged(cur)
-    // where the pointer is, and the band under the top bar and above the
-    // screen's bottom where the page scrolls on by itself
+    // where the pointer is, and the band under the top bar (or the file's
+    // head stuck under it) and above the screen's bottom where the page
+    // scrolls on by itself
     let x = 0, y = 0, raf = 0
     const ZONE = 60
-    const edges = () => [document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0, innerHeight]
+    const head = row.closest('.file')?.querySelector('.fhead')
+    const edges = () => [Math.max(document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0, head?.getBoundingClientRect().bottom ?? 0), innerHeight]
     const follow = () => {
       const [top, bottom] = edges()
       const el = document.elementFromPoint(x, Math.min(Math.max(y, top + 1), bottom - 1))?.closest('.r[data-n]')

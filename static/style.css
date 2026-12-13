@@ -229,7 +229,12 @@ input,textarea{font:inherit;color:var(--ink)}
   font-family:var(--mono);font-size:11.5px;padding:8px 9px;
   background:var(--sunken);color:var(--muted);border-bottom:1px solid var(--line);
   cursor:pointer;user-select:none;
+  /* stays under the top bar while its file's lines scroll by, so it can
+     always be shut and its links reached */
+  position:sticky;top:44px;z-index:3;
 }
+/* a file shut from its stuck head is brought back to its head */
+.file{scroll-margin-top:52px}
 .fhead .tw{width:16px;height:16px;margin:0 5px 0 -2px;vertical-align:-3px}
 .fhead b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .fhead .links{margin-left:auto;display:flex;gap:6px}
