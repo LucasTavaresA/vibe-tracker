@@ -43,7 +43,9 @@ ID; the server picks another one in the rare case another note or the note's own
 text already uses it.
 
 A diff's hidden lines (the ↕ rows, and "whole file") are read from the new
-side, the commit or the working tree, and noted like context lines.
+side, the commit or the working tree, and noted like context lines. A gap shows
+them 20 at a time from the changes' side: under the hunk above it, over the
+hunk below it, or all at once; one of 20 or fewer shows whole on a tap.
 
 Dragging over line numbers, with a mouse or a finger, selects every row of the
 file between, as long as no line between is hidden, since the composer reads

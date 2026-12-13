@@ -625,11 +625,16 @@ function gapOf(f, k, total) {
   return { from, to }
 }
 
+// a gap's hidden lines show this many at a time, from the changes' side
+const STEP = 20
+const chevrons = d => html`<svg class="gl" viewBox="0 0 16 16" aria-hidden="true"><path d=${d} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+const GLYPH = { both: chevrons('M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10'), up: chevrons('M4.5 10 8 6.5 11.5 10'), down: chevrons('M4.5 6.5 8 10 11.5 6.5') }
+
 function DiffFile({ repo, f, side, start }) {
   const c = useContext(Ctx)
   const [open, setOpen] = useState(start)
   const [src, setSrc] = useState(null)        // the new side's lines, read on the first expand
-  const [shown, setShown] = useState(() => new Set())
+  const [shown, setShown] = useState(() => ({}))   // gap → [lines shown at its top, at its bottom]
   if (open) prepareHunks(f)
   useLayoutEffect(paintSoon)
   const oldAt = l => ({ path: `${c.root}/${repo}/${f.old}`, line: l.o, rev: side.del, full: side.full && side.full + '^' })
@@ -637,8 +642,11 @@ function DiffFile({ repo, f, side, start }) {
   const label = { added: 'new', deleted: 'deleted', renamed: 'renamed' }[f.st]
   const grows = !f.bin && f.hunks.length > 0 && f.st !== 'added' && f.st !== 'deleted'
   const gaps = f.hunks.length + 1
-  const whole = grows && src && shown.size === gaps
-  const reveal = async ks => {
+  const gapSize = (k, total) => { const g = gapOf(f, k, total); return g.to - g.from + 1 }
+  const whole = grows && src && [...Array(gaps).keys()].every(k => { const [t, b] = shown[k] || [0, 0]; return t + b >= gapSize(k, src.lines.length) })
+  // shows `top` more lines of each gap in `ks` under the lines above it, and
+  // `bot` more over the lines below it
+  const reveal = async (ks, top, bot = 0) => {
     try {
       if (!src) {
         const d = await api(`/api/repo/${E(repo)}/file?` + qs({ path: f.new, rev: side.full }))
@@ -647,7 +655,11 @@ function DiffFile({ repo, f, side, start }) {
         if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop()
         setSrc({ lines, htm: highlight(lines, langOf(f.new)) })
       }
-      setShown(s => new Set([...s, ...ks]))
+      setShown(s => {
+        const o = { ...s }
+        for (const k of ks) { const [t, b] = o[k] || [0, 0]; o[k] = [t + top, b + bot] }
+        return o
+      })
     } catch (e) { c.flash(e.message) }
   }
   const gapRows = k => {
@@ -656,15 +668,25 @@ function DiffFile({ repo, f, side, start }) {
     const n = g.to - g.from + 1
     if (h && (!grows || n <= 0)) return html`<div class="r h"><span class="ln">⋯</span><code>${h.head}</code></div>`
     if (!grows || n <= 0) return null
-    if (src && shown.has(k)) {
-      const out = []
-      for (let i = g.from; i <= g.to; i++) {
-        out.push(html`<${Line} n=${i} sign=" " htm=${src.htm[i - 1]} text=${src.lines[i - 1]} at=${newAt({ n: i })} alt=${oldAt({ o: i + shift })} />`)
-      }
-      return out
-    }
-    return html`<div class="r h grow" role="button" title="show the hidden lines" onClick=${() => reveal([k])}>
-      <span class="ln"><svg class="gl" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6 8 2.5 11.5 6M4.5 10 8 13.5 11.5 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><code>${h ? h.head : 'the rest of the file'}${isFinite(n) ? ` · ${plural(n, 'line')}` : ''}</code></div>`
+    const line = i => html`<${Line} key=${i} n=${i} sign=" " htm=${src.htm[i - 1]} text=${src.lines[i - 1]} at=${newAt({ n: i })} alt=${oldAt({ o: i + shift })} />`
+    const [t, b] = shown[k] || [0, 0]
+    const left = n - t - b
+    const run = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => line(from + i))
+    if (src && !(left > 0)) return run(g.from, g.to)
+    // a gap past the last hunk or before the first one grows only from the
+    // changes' side; one between them grows from either
+    const down = k > 0, up = k < f.hunks.length
+    const what = html`<code>${h ? h.head : 'the rest of the file'}${isFinite(left) ? ` · ${plural(left, 'line')}` : ''}</code>`
+    const row = left <= STEP
+      ? html`<div key="more" class="r h grow" role="button" title="show the hidden lines" onClick=${() => reveal([k], STEP)}>
+          <span class="ln">${GLYPH.both}</span>${what}</div>`
+      : html`<div key="more" class="r h more">
+          <span class="ln"><button class="gb all" title="show all the hidden lines" onClick=${() => reveal([k], Infinity)}>all</button></span>
+          <span class="gbs">
+            ${down && html`<button class="gb" title=${`show ${STEP} more lines under the ones above`} onClick=${() => reveal([k], STEP)}>${GLYPH.down}${STEP}</button>`}
+            ${up && html`<button class="gb" title=${`show ${STEP} more lines over the ones below`} onClick=${() => reveal([k], 0, STEP)}>${GLYPH.up}${STEP}</button>`}
+          </span>${what}</div>`
+    return src ? [...run(g.from, g.from + t - 1), row, ...run(g.to - b + 1, g.to)] : [row]
   }
   return html`<div class=${'file' + (open ? '' : ' shut')}>
     <div class="fhead" onClick=${e => e.target.closest('.links a, .links button') || setOpen(!open)}>
@@ -672,7 +694,7 @@ function DiffFile({ repo, f, side, start }) {
       ${label && html`<span class="chip">${label}</span>`}
       <span class="add">+${f.add}</span><span class="del">−${f.del}</span>
       <span class="links">
-        ${open && grows && html`<button onClick=${() => whole ? setShown(new Set()) : reveal([...Array(gaps).keys()])}>
+        ${open && grows && html`<button onClick=${() => whole ? setShown({}) : reveal([...Array(gaps).keys()], Infinity)}>
           ${whole ? 'changes only' : 'whole file'}</button>`}
         ${f.st !== 'deleted' && html`<a href=${link(repo, 'f', f.new)}>file</a>`}
         <a href=${link(repo, 'history', f.path)}>history</a>

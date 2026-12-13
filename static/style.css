@@ -273,6 +273,19 @@ input,textarea{font:inherit;color:var(--ink)}
 .r.grow:hover,.r.grow:active{background:var(--accent-wash)}
 .r.grow .ln{color:var(--accent-ink)}
 .r .ln .gl{width:13px;height:13px;margin-top:3px}
+/* a gap too long to show at once: "all" in the number's column, then buttons
+   for the next lines under the ones above it and over the ones below it */
+.r.more .ln{align-items:center}
+.r.more code{align-self:center}
+.gbs{flex:0 0 auto;display:flex;align-items:center;gap:4px;padding:3px 0 3px .6ch}
+.gb{
+  display:inline-flex;align-items:center;gap:1px;min-height:26px;padding:0 7px 0 4px;cursor:pointer;
+  font-family:var(--mono);font-size:10.5px;color:var(--accent-ink);background:var(--panel);
+  border:1px solid var(--line-2);border-radius:3px;touch-action:manipulation;
+}
+.gb:hover,.gb:active{background:var(--accent-wash)}
+.gb .gl{width:12px;height:12px;margin:0}
+.gb.all{padding:0 5px}
 .r.hot,.rows.nowrap .r.hot .ln{background:var(--accent-wash)}
 .r.sel,.rows.nowrap .r.sel .ln{background:var(--accent-wash)}
 /* a strip down the left of a selected line, for lines that wrap, where the
