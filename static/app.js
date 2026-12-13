@@ -345,11 +345,11 @@ function prepareHunks(f) {
 
 // ---------- lines, and the notes under them ---------------------------------------------
 
-// Dragging the mouse over line numbers selects every line between, but a
-// note's address is on one side of one file (a path at a rev), so the note
-// covers only the selected lines on that side; its notes and composer sit
-// under its last line. A diff's context line is on both sides, so it has a
-// second address, `alt`, on the old side. A tap notes it on the first.
+// Dragging over line numbers, with a mouse or a finger, selects every line
+// between, but a note's address is on one side of one file (a path at a rev),
+// so the note covers only the selected lines on that side; its notes and
+// composer sit under its last line. A diff's context line is on both sides, so
+// it has a second address, `alt`, on the old side. A tap notes it on the first.
 const sideOf = at => at.path + '\n' + (at.rev || '')
 const keyOn = (side, line) => { const i = side.lastIndexOf('\n'); return `${side.slice(0, i)}:${line}:${side.slice(i + 1)}` }
 const keyOf = (at, line) => keyOn(sideOf(at), line)
@@ -367,8 +367,11 @@ function Line({ kind = '', n, sign, htm, x, at, alt, text, hot, id }) {
   const run = (w, from) => ({ ...w.at, line: from, to: w.at.line })
   const texts = (w, from) => Array.from({ length: w.at.line - from + 1 }, (_, i) => c.rows.get(w.side + '\n' + (from + i)) ?? '')
   const down = ev => {
-    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !c.root) return
+    if (ev.button !== 0 || !c.root) return
     ev.preventDefault()
+    // a touch is held by the element it starts on, so its pointerup would
+    // always land on the number pressed and read as a tap
+    ev.currentTarget.releasePointerCapture?.(ev.pointerId)
     c.drag(ev.currentTarget)
   }
   const [w0, w1] = ways
@@ -594,8 +597,7 @@ function LogView({ repo, gitRef, file }) {
   </div>`
 }
 
-// Only where notes can be left; style.css hides it on touch screens, where
-// dragging scrolls instead. Green + marks rise off its top and red - marks
+// Only where notes can be left. Green + marks rise off its top and red - marks
 // sink off its bottom, each at its place, size and moment: [up, left %, delay s, px].
 const SPARKS = [
   [1, 2, 0, 11], [1, 18, .9, 9], [1, 35, .4, 12], [1, 52, 1.3, 10], [1, 70, .2, 9], [1, 88, 1, 11],
@@ -603,7 +605,7 @@ const SPARKS = [
 ]
 function DragHint() {
   const c = useContext(Ctx)
-  return c.root && html`<div class="hint">Click a line number and drag to select multiple lines.${SPARKS.map(([up, x, d, px]) =>
+  return c.root && html`<div class="hint">Press a line number and drag to select multiple lines.${SPARKS.map(([up, x, d, px]) =>
     html`<i class=${up ? 'spark up' : 'spark down'} aria-hidden="true"
       style=${`left:${x}%;animation-delay:${d}s;font-size:${px}px`}>${up ? '+' : '-'}</i>`)}</div>`
 }
@@ -676,7 +678,7 @@ function DiffFile({ repo, f, side, start }) {
         <a href=${link(repo, 'history', f.path)}>history</a>
       </span>
     </div>
-    ${open && html`<div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap')}>
+    ${open && html`<div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap') + (c.root ? ' pick' : '')}>
       ${f.bin && html`<div class="r h"><span class="ln"></span><code>binary file, not shown</code></div>`}
       ${!f.bin && !f.hunks.length && html`<div class="r h"><span class="ln"></span><code>no changes to the text (mode or name only)</code></div>`}
       ${f.hunks.map((h, k) => [
@@ -807,7 +809,7 @@ function FileRows({ repo, path, text, hot }) {
     return [lines, highlight(lines, langOf(path))]
   }, [text, path])
   const full = `${c.root}/${repo}/${path}`
-  return html`<div class="file"><div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap')}>
+  return html`<div class="file"><div class="scroller"><div class=${'rows' + (c.wrap ? '' : ' nowrap') + (c.root ? ' pick' : '')}>
     ${lines.map((s, i) => html`<${Line} n=${i + 1} htm=${htm[i]} text=${s} id=${'L' + (i + 1)} hot=${hot === i + 1}
       at=${{ path: full, line: i + 1, rev: null }} />`)}
   </div></div></div>`
@@ -912,7 +914,7 @@ function App() {
   const [route, setRoute] = useState(parseRoute)
   const [notes, setNotes] = useState({ text: '', root: '', path: '' })
   const [open, setOpen] = useState(null)
-  const [dragged, setDragged] = useState(null)     // the run the mouse is picking
+  const [dragged, setDragged] = useState(null)     // the run the pointer is picking
   const rows = useRef(new Map()).current           // side + line → the text each Line shows
   const [toast, setToast] = useState(null)
   const [wrap, setWrapState] = useState(() => { try { return localStorage.getItem('vt.wrap') !== '0' } catch { return true } })

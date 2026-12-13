@@ -146,7 +146,6 @@ input,textarea{font:inherit;color:var(--ink)}
 .rows .r.d.sel .ln::before{content:"-";color:var(--cut)}
 @keyframes popout{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:translateX(-2px) scale(1.25)}100%{opacity:0;transform:translateX(-8px) scale(.8)}}
 @media (prefers-reduced-motion:reduce){.hint .spark,.rows .r.sel .ln::before{display:none}}
-@media (hover:none){.hint{display:none}}
 .act{
   font-family:var(--mono);font-size:11.5px;color:var(--muted);text-decoration:none;
   border:1px solid var(--line);padding:5px 9px;border-radius:3px;white-space:nowrap;
@@ -254,6 +253,9 @@ input,textarea{font:inherit;color:var(--ink)}
   background:inherit;touch-action:manipulation;position:relative;
   display:flex;justify-content:flex-end;align-items:flex-start;
 }
+/* where notes can be left, a finger dragging over the numbers selects lines
+   instead of scrolling, and holding one opens no menu */
+.rows.pick .r[data-n] .ln{touch-action:none;-webkit-touch-callout:none}
 .rows.nowrap .r .ln{position:sticky;left:0;z-index:1;background:var(--panel)}
 .r .ln:hover{color:var(--mark)}
 .r .sg{flex:0 0 2ch;text-align:center;color:var(--faint);user-select:none;-webkit-user-select:none}

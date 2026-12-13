@@ -45,14 +45,16 @@ text already uses it.
 A diff's hidden lines (the ↕ rows, and "whole file") are read from the new
 side, the commit or the working tree, and noted like context lines.
 
-Dragging over line numbers selects every row of the file between, as long as
-no line between is hidden, since the composer reads their text from the rows
-shown. The note is a run on one side of the file: the new side if the rows hold
-an added line (the removed ones are left out of it), else the old side if they
-hold a removed one, else the side of the line pressed. A diff's context line is
-on both sides, so it has an address on each; a tap notes it on the new side.
-The run's notes and composer sit under its last line. A drag let go anywhere
-but the number pressed keeps the selection as it stands, even one line.
+Dragging over line numbers, with a mouse or a finger, selects every row of the
+file between, as long as no line between is hidden, since the composer reads
+their text from the rows shown. Where notes can be left the numbers don't scroll
+the page (`touch-action:none`); the code beside them does. The note is a run on
+one side of the file: the new side if the rows hold an added line (the removed
+ones are left out of it), else the old side if they hold a removed one, else the
+side of the line pressed. A diff's context line is on both sides, so it has an
+address on each; a tap notes it on the new side. The run's notes and composer
+sit under its last line. A drag let go anywhere but the number pressed keeps the
+selection as it stands, even one line.
 
 A note box saves what was written in it when it goes away: a click outside it
 and its lines, another line number, another note's edit, another page. Only
