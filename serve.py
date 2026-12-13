@@ -20,6 +20,7 @@ import argparse
 import json
 import mimetypes
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -305,20 +306,50 @@ def read_file(path, rel):
 
 # --- notes -----------------------------------------------------------------
 
+OPEN = re.compile(r"^<note-([0-9a-z]+)>$")
+ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
 def blocks(text):
-    """A note starts at a line with no indent and runs over the indented lines after it."""
-    out = []
-    for line in text.split("\n"):
-        line = line.rstrip()
-        if not line:
-            if out:
-                out[-1] = out[-1] + [""]
+    """The notes in the file, and any other text, in order.
+
+    A note is an address line, <note-ID> on the next line, then everything up to
+    </note-ID>. Text that is not a note runs to the next blank line."""
+    lines = [l.rstrip() for l in text.split("\n")]
+    opens = lambda i: i < len(lines) and OPEN.match(lines[i])
+    out, i = [], 0
+    while i < len(lines):
+        if not lines[i]:
+            i += 1
             continue
-        if line[0] in " \t" and out:
-            out[-1].append(line)
+        m = opens(i + 1)
+        if m:
+            close = "</note-%s>" % m.group(1)
+            j = i + 2
+            while j < len(lines) and lines[j] != close:
+                j += 1
+            j += 1
         else:
-            out.append([line])
-    return ["\n".join(b).strip("\n") for b in out]
+            j = i + 1
+            while j < len(lines) and lines[j] and not opens(j + 1):
+                j += 1
+        out.append("\n".join(lines[i:j]).strip("\n"))
+        i = j
+    return out
+
+
+def own_id(note, others):
+    """The note, with its ID changed if another note or its own text uses it."""
+    lines = note.split("\n")
+    m = len(lines) > 2 and OPEN.match(lines[1])
+    if not m or lines[-1] != "</note-%s>" % m.group(1):
+        raise Fail(400, "a note is an address line, <note-ID>, its text, then </note-ID>")
+    taken = "\n".join(others + lines[2:-1])
+    nid = m.group(1)
+    while "note-" + nid in taken:
+        nid = "".join(random.choice(ID_CHARS) for _ in range(4))
+    lines[1], lines[-1] = "<note-%s>" % nid, "</note-%s>" % nid
+    return "\n".join(lines)
 
 
 def norm(block):
@@ -336,16 +367,15 @@ def read_notes():
 def change_notes(remove, add):
     with notes_lock:
         have = blocks(read_notes())
+        at = len(have)
         if remove is not None:
-            at = [i for i, b in enumerate(have) if b == norm(remove)]
-            if not at:
+            hits = [i for i, b in enumerate(have) if b == norm(remove)]
+            if not hits:
                 raise Fail(409, "that note is no longer in the file — it was changed or removed")
-            if add:
-                have[at[0]] = norm(add)
-            else:
-                del have[at[0]]
-        elif add:
-            have.append(norm(add))
+            at = hits[0]
+            del have[at]
+        if add:
+            have.insert(at, own_id(norm(add), have))
         text = "\n\n".join(have) + ("\n" if have else "")
         tmp = NOTES + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:

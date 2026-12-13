@@ -36,7 +36,11 @@ matches gets a 409 with the current text, so a note an agent has deleted never
 comes back. Writes go through a temp file and a rename.
 
 The format lives in three places that must agree: `agents.notes.md`, `blocks()`
-in `serve.py`, and `blocks()`, `parseNotes()` and `makeNote()` in `app.js`.
+and `own_id()` in `serve.py`, and `blocks()`, `splitChange()`, `parseNotes()`
+and `makeNote()` in `app.js`. It is made for a model to read with no tools, so
+its ends are explicit and nothing in it is escaped. The page picks a new note's
+ID; the server picks another one in the rare case another note or the note's own
+text already uses it.
 
 A diff's hidden lines (the ↕ rows, and "whole file") are read from the new
 side, the commit or the working tree, and noted like context lines.

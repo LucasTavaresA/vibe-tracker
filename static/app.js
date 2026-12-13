@@ -67,48 +67,72 @@ function parseRoute() {
 }
 
 // ---------- notes file --------------------------------------------------------
-// One note is a line with no indent, then the indented lines under it:
-//   ~/repos/<repo>/<path>:<line>: [rev] text
-//     more text
-//     + a suggested replacement for the line
-// The format is explained to agents in agents.notes.md; keep the two in step.
+// One note is its address, then its body between tags that carry its ID:
+//   ~/repos/<repo>/<path>:<line>: [rev]
+//   <note-k3f9>
+//   text, as the user wrote it
+//
+//   suggested change:
+//   -the noted line
+//   +what replaces it
+//   </note-k3f9>
+// The body is what the composer's box shows. The format is explained to agents
+// in agents.notes.md; keep the two in step.
 
-const HEAD_RE = /^(.+?):(\d+):(?: \[([0-9a-f]{4,40}\^?|HEAD)\])? ?(.*)$/
+const ADDR_RE = /^(.+?):(\d+):(?: \[([0-9a-f]{4,40}\^?|HEAD)\])?$/
+const OPEN_RE = /^<note-([0-9a-z]+)>$/
+const CHANGE = 'suggested change:'
+
+const where = at => `${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}`
 
 function blocks(text) {   // the same split serve.py makes, so a block matches byte for byte
+  const lines = text.split('\n').map(l => l.trimEnd())
+  const opens = i => i < lines.length && lines[i].match(OPEN_RE)
   const out = []
-  for (let line of text.split('\n')) {
-    line = line.trimEnd()
-    if (!line) { if (out.length) out[out.length - 1].push(''); continue }
-    if ((line[0] === ' ' || line[0] === '\t') && out.length) out[out.length - 1].push(line)
-    else out.push([line])
+  for (let i = 0, j; i < lines.length; i = j) {
+    if (!lines[i]) { j = i + 1; continue }
+    const m = opens(i + 1)
+    if (m) {
+      for (j = i + 2; j < lines.length && lines[j] !== `</note-${m[1]}>`; j++);
+      j++
+    } else {
+      for (j = i + 1; j < lines.length && lines[j] && !opens(j + 1); j++);
+    }
+    out.push(lines.slice(i, j).join('\n').replace(/^\n+|\n+$/g, ''))
   }
-  return out.map(b => b.join('\n').replace(/^\n+|\n+$/g, ''))
+  return out
+}
+
+// A body's text, and its suggested change: the lines after the last
+// "suggested change:" when every one of them starts with - or +.
+function splitChange(body) {
+  const lines = body.split('\n'), i = lines.lastIndexOf(CHANGE)
+  const change = i < 0 ? [] : lines.slice(i + 1)
+  if (!change.length || change.some(l => !/^[-+]/.test(l))) return { text: body.trim(), change: null }
+  return { text: lines.slice(0, i).join('\n').trim(), change }
 }
 
 function parseNotes(text) {
   return blocks(text).map(raw => {
-    const [first, ...more] = raw.split('\n')
-    const m = first.match(HEAD_RE)
-    if (!m) return { raw, path: null, line: 0, rev: null, text: raw, edit: null }
-    const words = [m[4]], edit = []
-    for (const l of more) {
-      const s = l.replace(/^( {1,2}|\t)/, '')
-      const e = s.match(/^\+(?: (.*))?$/)
-      if (e) edit.push(e[1] ?? '')
-      else words.push(s)
-    }
-    return { raw, path: m[1], line: +m[2], rev: m[3] || null,
-             text: words.join('\n').trim(), edit: edit.length ? edit.join('\n') : null }
+    const lines = raw.split('\n'), m = lines[0].match(ADDR_RE), o = lines.length > 1 && lines[1].match(OPEN_RE)
+    if (!m || !o) return { raw, path: null, line: 0, rev: null, id: null, body: raw, text: raw, change: null }
+    const end = lines[lines.length - 1] === `</note-${o[1]}>` ? -1 : undefined
+    const body = lines.slice(2, end).join('\n')
+    return { raw, path: m[1], line: +m[2], rev: m[3] || null, id: o[1], body, ...splitChange(body) }
   })
 }
 
-function makeNote(at, text, edit) {
-  const [first, ...rest] = text.trim().split('\n')
-  const out = [`${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}${first ? ' ' + first : ''}`]
-  for (const l of rest) out.push(l.trim() ? '  ' + l : '')
-  if (edit != null) for (const l of edit.split('\n')) out.push('  + ' + l)
-  return out.map(l => l.trimEnd()).join('\n')
+function newId(taken) {   // serve.py changes it in the rare case the file took it meanwhile
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
+  for (;;) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => chars[b % chars.length]).join('')
+    if (!taken.includes('note-' + id)) return id
+  }
+}
+
+function makeNote(at, id, body) {
+  const b = body.split('\n').map(l => l.trimEnd()).join('\n').replace(/^\n+|\n+$/g, '')
+  return [where(at), `<note-${id}>`, b, `</note-${id}>`].join('\n')
 }
 
 // Where a line sits: `rev` is what a note on it records, `full` the whole sha
@@ -313,24 +337,23 @@ function Line({ kind = '', n, sign, htm, x, at, text, hot, id }) {
     </div>`,
     ...here.map(note => open && open.note === note
       ? html`<${Composer} key=${note.raw} at=${at} text=${text} note=${note} />`
-      : html`<${NoteView} key=${note.raw} note=${note} text=${text} onEdit=${() => c.setOpen({ key, note })} />`),
+      : html`<${NoteView} key=${note.raw} note=${note} onEdit=${() => c.setOpen({ key, note })} />`),
     open && !open.note && html`<${Composer} key="new" at=${at} text=${text} />`,
   ]
 }
 
-function EditDiff({ from, to }) {
+function EditDiff({ lines }) {
   return html`<div class="ediff">
-    ${from != null && html`<div class="d">- ${from}</div>`}
-    ${to.split('\n').map(l => html`<div class="a">+ ${l}</div>`)}
+    ${lines.map(l => html`<div class=${l[0] === '-' ? 'd' : 'a'}>${l[0]} ${l.slice(1)}</div>`)}
   </div>`
 }
 
-function NoteView({ note, text, onEdit }) {
+function NoteView({ note, onEdit }) {
   const c = useContext(Ctx)
   const [armed, setArmed] = useState(false)
   return html`<div class="nt pin">
     ${note.text && html`<div class="txt">${note.text}</div>`}
-    ${note.edit != null && html`<${EditDiff} from=${text} to=${note.edit} />`}
+    ${note.change && html`<${EditDiff} lines=${note.change} />`}
     <div class="btns">
       <button class="btn" onClick=${onEdit}>edit</button>
       <button class="btn danger" onClick=${() => armed ? c.save(note.raw, null) : setArmed(true)}>${armed ? 'really remove' : 'remove'}</button>
@@ -340,34 +363,38 @@ function NoteView({ note, text, onEdit }) {
 
 function Composer({ at, text, note }) {
   const c = useContext(Ctx)
-  const [words, setWords] = useState(note ? note.text : '')
-  const [edit, setEdit] = useState(note ? note.edit : null)
+  // the box holds the note's body exactly as it goes between its tags
+  const [body, setBody] = useState(note ? note.body : '')
   const [busy, setBusy] = useState(false)
   const box = useRef()
   useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
+  const { text: words, change } = splitChange(body)
   const go = async () => {
-    const trimmed = edit == null ? null : edit.replace(/\n+$/, '')
-    const e = trimmed != null && trimmed !== text ? trimmed : null
-    if (!words.trim() && e == null) return
+    // a change that leaves the line as it was says nothing
+    const same = change && change.length === 2 && change[0][0] === '-' && change[1] === '+' + change[0].slice(1)
+    const b = same ? words : body
+    if (!b.trim()) return
     setBusy(true)
-    await c.save(note ? note.raw : null, makeNote(at, words, e))
+    await c.save(note ? note.raw : null, makeNote(at, note ? note.id : newId(c.text + '\n' + b), b))
     setBusy(false)
+  }
+  const toggle = () => {
+    const line = text ?? ''
+    setBody(change ? words : `${words}${words ? '\n\n' : ''}${CHANGE}\n-${line}\n+${line}`)
+    requestAnimationFrame(() => { const t = box.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } })
   }
   const keys = ev => {
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go() }
     if (ev.key === 'Escape') c.setOpen(null)
   }
   return html`<div class="composer pin">
-    <div class="loc">${at.path}:${at.line}:${at.rev ? ` [${at.rev}]` : ''}</div>
-    <textarea ref=${box} rows="3" placeholder="note for the agent" value=${words}
-      onInput=${e => setWords(e.target.value)} onKeyDown=${keys} />
-    ${edit != null && html`<textarea class="code" spellcheck="false" autocapitalize="off" autocomplete="off"
-      rows=${Math.min(12, edit.split('\n').length + 1)} value=${edit}
-      onInput=${e => setEdit(e.target.value)} onKeyDown=${keys} />`}
+    <div class="loc">${where(at)}</div>
+    <textarea ref=${box} class="body" spellcheck=${!change} autocapitalize=${change ? 'off' : 'sentences'}
+      rows=${Math.max(3, Math.min(14, body.split('\n').length + 1))} placeholder="note for the agent" value=${body}
+      onInput=${e => setBody(e.target.value)} onKeyDown=${keys} />
     <div class="btns">
       <button class="btn primary" disabled=${busy} onClick=${go}>${note ? 'save' : 'add note'}</button>
-      <button class=${'btn' + (edit != null ? ' on' : '')} onClick=${() => setEdit(edit == null ? (text ?? '') : null)}>
-        ${edit == null ? 'edit line' : 'drop edit'}</button>
+      <button class=${'btn' + (change ? ' on' : '')} onClick=${toggle}>${change ? 'drop edit' : 'edit line'}</button>
       <button class="btn" onClick=${() => c.setOpen(null)}>cancel</button>
     </div>
   </div>`
@@ -710,11 +737,11 @@ function NotesView() {
       : !c.list.length ? html`<div class="empty">no notes — tap a line number in a file or a diff to leave one</div>`
       : html`<div class="list">${c.list.map(n => {
           const href = noteHref(n, c.root)
-          const loc = n.path ? `${n.path}:${n.line}:${n.rev ? ` [${n.rev}]` : ''}` : ''
+          const loc = n.path ? where(n) : ''
           return html`<div class="ncard">
             ${loc && (href ? html`<a class="loc" href=${href}>${loc}</a>` : html`<span class="loc">${loc}</span>`)}
             ${n.text && html`<div class="txt">${n.text}</div>`}
-            ${n.edit != null && html`<${EditDiff} from=${null} to=${n.edit} />`}
+            ${n.change && html`<${EditDiff} lines=${n.change} />`}
             <div class="btns"><button class="btn danger" onClick=${() => armed === n.raw ? c.save(n.raw, null) : setArmed(n.raw)}>
               ${armed === n.raw ? 'really remove' : 'remove'}</button></div>
           </div>`

@@ -18,13 +18,19 @@ state. An edit to the page (`static/`) shows on a reload, and an edit to
 
 ## Notes
 
-Tap a line number to leave a note on that line. "edit line"
-adds a replacement for the line under the note. The notes go into
-`notes.txt` beside `serve.py`, plain text, one per block:
+Tap a line number to leave a note on that line. The box holds the note exactly
+as it is written to the file, and "edit line" adds a suggested change for the
+line to it. The notes go into `notes.txt` beside `serve.py`, as plain text:
 
 ```
-~/repos/app/README.md:3: shorter
-  + A small command-line tool.
+~/repos/app/README.md:3:
+<note-x7q2>
+shorter
+
+suggested change:
+-A small tool that reads files, parses them and writes out what it found.
++A small command-line tool.
+</note-x7q2>
 ```
 
 After taking your notes, point your AI agent at this repo's `AGENTS.md` and the

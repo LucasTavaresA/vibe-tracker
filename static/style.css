@@ -274,7 +274,7 @@ input,textarea{font:inherit;color:var(--ink)}
   width:100%;min-height:4.5rem;resize:vertical;font-size:14px;line-height:1.45;padding:8px;
   background:var(--panel);border:1px solid var(--line-2);border-radius:3px;
 }
-.composer textarea.code{font-family:var(--mono);font-size:12.5px;min-height:3rem;tab-size:4;white-space:pre}
+.composer textarea.body{font-family:var(--mono);font-size:12.5px;tab-size:4}
 .composer .loc,.nt .loc{font-family:var(--mono);font-size:10.5px;color:var(--muted);overflow-wrap:anywhere}
 .btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .btn{
