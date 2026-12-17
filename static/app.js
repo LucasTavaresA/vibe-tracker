@@ -929,6 +929,9 @@ function NotesView() {
 
 // ---------- the shell ----------------------------------------------------------------------
 
+// where a problem with vibe-tracker itself is reported
+const ISSUES = 'https://github.com/LucasTavaresA/vibe-tracker/issues/new'
+
 function crumbsFor(r) {
   if (r.v === 'repos') return []
   if (r.v === 'notes') return [['notes']]
@@ -1092,6 +1095,8 @@ function App() {
         html`<span class="sep">/</span>`,
         href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,
       ])}</nav>
+      <a class="issue" href=${ISSUES} target="_blank" rel="noopener" aria-label="report a problem with vibe-tracker" title="report a problem with vibe-tracker">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.4 13.4H1.6zM8 6.4v3.4" /><circle cx="8" cy="11.5" r=".75" /></svg></a>
       <a class=${'notes-btn' + (list.length ? '' : ' none')} href="#notes">${list.length} ${list.length === 1 ? 'note' : 'notes'}</a>
     </header>
     <main key=${location.hash.replace(/:L\d+$/, '')}>${view}</main>
