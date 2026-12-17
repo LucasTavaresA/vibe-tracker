@@ -18,6 +18,8 @@
   --del-wash:#FAE8E5;
   --del-strong:#F2C2BA;
   --alert-wash:#F5D3CD;         /* the report button, clear of the top bar */
+  --path:#DDE3DE;               /* the path in the top bar, clear of the bar too */
+  --path-track:#B4BEB7;
   --cut:#D81E1E;               /* selected removed lines */
   --grow:#109A2E;              /* other selected lines */
   --mark:#7A4F86;
@@ -60,6 +62,8 @@
     --del-wash:#2A1512;
     --del-strong:#5A2620;
     --alert-wash:#3F1C18;
+    --path:#212A27;
+    --path-track:#3E4B46;
     --cut:#F04848;
     --grow:#3AD660;
     --mark:#C09AD0;
@@ -104,13 +108,22 @@ input,textarea{font:inherit;color:var(--ink)}
 .home svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
 .issue svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
 .issue circle{fill:currentColor;stroke:none}
+/* the path: its own background marks it as a strip of its own, which
+   scrolls sideways when it doesn't fit, with .track showing the part in view */
+.path{
+  flex:1 1 auto;min-width:0;position:relative;height:28px;
+  border-radius:8px;background:var(--path);overflow:hidden;
+}
+.path.none{background:none}
 .crumbs{
-  flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;
+  height:100%;padding:0 10px;display:flex;align-items:center;gap:6px;
   overflow-x:auto;scrollbar-width:none;font-family:var(--mono);font-size:12.5px;white-space:nowrap;
 }
+.track{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--path-track);pointer-events:none}
+.track i{position:absolute;top:0;bottom:0;background:var(--ink-2)}
 .crumbs::-webkit-scrollbar{display:none}
 .crumbs a{text-decoration:none;padding:5px 0}
-.crumbs .sep{color:var(--faint)}
+.crumbs .sep{color:var(--muted)}
 .crumbs .here{color:var(--ink);font-weight:600}
 .notes-btn{
   flex:0 0 auto;font-family:var(--mono);font-size:12px;font-weight:600;text-decoration:none;

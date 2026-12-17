@@ -952,6 +952,39 @@ function NotesView() {
 // where a problem with vibe-tracker itself is reported
 const ISSUES = 'https://github.com/LucasTavaresA/vibe-tracker/issues/new'
 
+// The path sits on its own background and scrolls sideways when it doesn't
+// fit; a thin bar under it shows how much of it is in view, and where.
+function Crumbs({ crumbs }) {
+  const nav = useRef()
+  const [bar, setBar] = useState(null)
+  const measure = () => {
+    const el = nav.current
+    if (!el) return
+    const { scrollLeft: l, scrollWidth: w, clientWidth: c } = el
+    const next = w > c + 1 ? { left: l / w * 100, width: c / w * 100 } : null
+    setBar(b => b && next && b.left === next.left && b.width === next.width ? b : next)
+  }
+  useEffect(() => {
+    const el = nav.current
+    el.addEventListener('scroll', measure, { passive: true })
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    document.fonts?.ready.then(toEnd)
+    return () => { el.removeEventListener('scroll', measure); ro.disconnect() }
+  }, [])
+  // a new page starts at the path's end, where the page itself is named; new
+  // crumbs change what scrolls without changing the strip's own size
+  const toEnd = () => { const el = nav.current; if (el) el.scrollLeft = el.scrollWidth; measure() }
+  useLayoutEffect(toEnd, [crumbs.map(c => c[0]).join('\n')])
+  return html`<div class=${'path' + (crumbs.length ? '' : ' none')}>
+    <nav class="crumbs" ref=${nav}>${crumbs.map(([label, href], i) => [
+      html`<span class="sep">/</span>`,
+      href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,
+    ])}</nav>
+    ${bar && html`<div class="track" aria-hidden="true"><i style=${{ left: bar.left + '%', width: bar.width + '%' }}></i></div>`}
+  </div>`
+}
+
 function crumbsFor(r) {
   if (r.v === 'repos') return []
   if (r.v === 'notes') return [['notes']]
@@ -1112,10 +1145,7 @@ function App() {
     <header class="top">
       <a class="home" href="#" aria-label="repos" title="repos">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.8l5.8 4.8M3.8 6.4v7h3.1V10h2.2v3.4h3.1v-7" /></svg></a>
-      <nav class="crumbs">${crumbs.map(([label, href], i) => [
-        html`<span class="sep">/</span>`,
-        href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,
-      ])}</nav>
+      <${Crumbs} crumbs=${crumbs} />
       <a class="issue" href=${ISSUES} target="_blank" rel="noopener" aria-label="report a problem with vibe-tracker" title="report a problem with vibe-tracker">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.4 13.4H1.6zM8 6.4v3.4" /><circle cx="8" cy="11.5" r=".75" /></svg></a>
       <a class=${'notes-btn' + (list.length ? '' : ' none')} href="#notes">${list.length} ${list.length === 1 ? 'note' : 'notes'}</a>
