@@ -18,6 +18,9 @@ const qs = o => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== ''
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+// a phone's keyboard opens with focus and covers the lines picked, so on a
+// touch screen a box is focused only by tapping it
+const touch = matchMedia('(pointer: coarse)').matches
 
 async function api(url) {
   const r = await fetch(url)
@@ -423,7 +426,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
   const [body, setBody] = useState(note ? note.body : seed)
   const [busy, setBusy] = useState(false)
   const box = useRef(), root = useRef()
-  useEffect(() => { box.current && box.current.focus({ preventScroll: true }) }, [])
+  useEffect(() => { !touch && box.current && box.current.focus({ preventScroll: true }) }, [])
   const { text: words, change, message } = splitChange(body)
   const on = change || message != null
   // what goes in the file: a change that leaves the lines, or the message, as
@@ -467,7 +470,7 @@ function Composer({ at, lines, orig, note, seed = '' }) {
     const mark = t => lines.map(l => t + l).join('\n')
     const add = lines ? `${CHANGE}\n${mark('-')}\n${mark('+')}` : `${MESSAGE}\n${orig}`
     setBody(on ? words : `${words}${words ? '\n\n' : ''}${add}`)
-    requestAnimationFrame(() => { const t = box.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } })
+    if (!touch) requestAnimationFrame(() => { const t = box.current; if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } })
   }
   const keys = ev => {
     if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go() }

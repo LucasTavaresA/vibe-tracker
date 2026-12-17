@@ -60,6 +60,10 @@ sides, so it has an address on each; a tap notes it on the new side. The run's
 notes and composer sit under its last line. A drag let go anywhere but the
 number pressed keeps the selection as it stands, even one line.
 
+On a touch screen (`pointer: coarse`) a note box opens unfocused, and so does
+"edit lines", so the keyboard comes up only when the box is tapped instead of
+covering the lines just picked. With a mouse it takes focus as it opens.
+
 A note box saves what was written in it when it goes away: a click outside it
 and its lines, another line number, another note's edit, another page. Only
 cancel and Escape throw it away, and an untouched or emptied box saves nothing.
