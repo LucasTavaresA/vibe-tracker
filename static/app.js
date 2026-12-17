@@ -1110,7 +1110,8 @@ function App() {
 
   return html`<${Ctx.Provider} value=${ctx}>
     <header class="top">
-      <a class="brand" href="#"><i></i>vibe-tracker</a>
+      <a class="home" href="#" aria-label="repos" title="repos">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 7.6 8 2.8l5.8 4.8M3.8 6.4v7h3.1V10h2.2v3.4h3.1v-7" /></svg></a>
       <nav class="crumbs">${crumbs.map(([label, href], i) => [
         html`<span class="sep">/</span>`,
         href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,

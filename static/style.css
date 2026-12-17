@@ -96,12 +96,12 @@ input,textarea{font:inherit;color:var(--ink)}
   position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;
   padding:6px 10px;min-height:44px;background:var(--panel);border-bottom:1px solid var(--line);
 }
-.brand{flex:0 0 auto;display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--ink);text-decoration:none}
-.brand i{display:inline-block;width:3px;height:14px;background:var(--accent);border-radius:1px}
-.issue{
+.home,.issue{
   flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:28px;height:28px;
   border-radius:999px;color:var(--del);background:var(--alert-wash);
 }
+.home{color:var(--accent);background:var(--accent-wash)}
+.home svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
 .issue svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
 .issue circle{fill:currentColor;stroke:none}
 .crumbs{
