@@ -3,6 +3,11 @@
 A page for reading the git repos in a folder, and for leaving notes on them for
 an AI agent.
 
+<p>
+<img src="screenshots/desktop.png" width="73%" alt="a commit's diff on a desktop, with lines selected, a note box open under them and a note suggesting a change">
+<img src="screenshots/mobile.png" width="25%" alt="the same diff on a phone">
+</p>
+
 ```fish
 python3 serve.py ~/repos --open
 python3 serve.py ~/repos --open --port 8800   # on a port of your choosing
