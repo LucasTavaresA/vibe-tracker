@@ -978,7 +978,7 @@ function Crumbs({ crumbs }) {
   useLayoutEffect(toEnd, [crumbs.map(c => c[0]).join('\n')])
   return html`<div class=${'path' + (crumbs.length ? '' : ' none')}>
     <nav class="crumbs" ref=${nav}>${crumbs.map(([label, href], i) => [
-      html`<span class="sep">/</span>`,
+      i > 0 && html`<span class="sep">/</span>`,
       href ? html`<a href=${href}>${label}</a>` : html`<span class=${i === crumbs.length - 1 ? 'here' : ''}>${label}</span>`,
     ])}</nav>
     ${bar && html`<div class="track" aria-hidden="true"><i style=${{ left: bar.left + '%', width: bar.width + '%' }}></i></div>`}
