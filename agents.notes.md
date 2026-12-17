@@ -52,6 +52,11 @@ Parse the config once
 
 save() parsed the file a second time to read one key.
 </note-r8d2>
+
+~/repos/app:
+<note-h4k2>
+the README should say how to run the tests
+</note-h4k2>
 ```
 
 - A note is its address line, `<note-ID>` on the line right after it, the
@@ -65,6 +70,8 @@ save() parsed the file a second time to read one key.
   lines count from 1. The note is about all the lines in the run.
 - An address with a repo and no line, `<repo>: [<sha>]`, is a note on that
   commit itself.
+- An address with only a repo, `<repo>:`, is a note on the repo as a whole:
+  a request about the project, with no line or commit to look at first.
 - `[rev]` says which version of the file the line number is in:
   - no rev: the working tree, as it was when the note was written
   - `[7dd7e7a]`: that commit's version, `git show 7dd7e7a:<path>`

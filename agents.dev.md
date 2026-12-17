@@ -75,6 +75,10 @@ they were asked for.
 A note on a commit itself (`CommitNotes`) has no line in its address. "edit
 message" starts one holding the commit's whole message.
 
+A note on a repo as a whole (`RepoNotes`) has neither line nor rev, just
+`<repo>:`. The repo page's "note" button starts one, and its notes sit under the
+buttons, above the branches.
+
 In a diff, a line's note records the rev of the side it is on: `[<sha>]` for a
 new or context line of a commit, `[<sha>^]` for a removed one, nothing for a new
 or context line of the uncommitted view (that is the working tree) and `[HEAD]`

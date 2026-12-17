@@ -83,7 +83,8 @@ function parseRoute() {
 //   +what replaces them
 //   </note-k3f9>
 // A note on a commit itself has no line, `~/repos/<repo>: [rev]`, and its body
-// can end with "suggested change in commit message:" and the whole message.
+// can end with "suggested change in commit message:" and the whole message. A
+// note on the repo as a whole has neither, `~/repos/<repo>:`.
 // The body is what the composer's box shows. The format is explained to agents
 // in agents.notes.md; keep the two in step.
 
@@ -164,7 +165,7 @@ function revMatches(r, at) {
 function noteTarget(n, root) {
   if (!n.path || !n.path.startsWith(root + '/')) return null
   const rest = n.path.slice(root.length + 1), i = rest.indexOf('/')
-  if (!n.line) return i < 0 && n.rev && n.rev !== 'HEAD' && !n.rev.endsWith('^') ? { repo: rest, path: null } : null
+  if (!n.line) return i < 0 && (!n.rev || n.rev !== 'HEAD' && !n.rev.endsWith('^')) ? { repo: rest, path: null } : null
   return i < 0 ? null : { repo: rest.slice(0, i), path: rest.slice(i + 1) }
 }
 
@@ -172,7 +173,7 @@ function noteHref(n, root) {
   const t = noteTarget(n, root)
   if (!t) return null
   const { repo, path } = t
-  if (!path) return link(repo, 'c', n.rev)
+  if (!path) return n.rev ? link(repo, 'c', n.rev) : link(repo)
   if (!n.rev) return link(repo, 'f', path) + ':L' + n.line
   if (n.rev === 'HEAD') return link(repo, 'wip')
   return link(repo, 'c', n.rev.replace(/\^$/, ''))
@@ -518,7 +519,24 @@ function ReposView() {
   </div>`
 }
 
+// Notes on the repo as a whole, with no line or commit: a request about the
+// project at large.
+function RepoNotes({ repo }) {
+  const c = useContext(Ctx)
+  const at = { path: `${c.root}/${repo}`, line: 0, to: 0, rev: null }
+  const key = 'repo:' + repo
+  const open = c.open && c.open.key === key ? c.open : null
+  const here = c.list.filter(n => n.path === at.path && !n.line && !n.rev)
+  return html`<div class="cnotes">
+    ${here.map(note => open && open.note === note
+      ? html`<${Composer} key=${note.raw} at=${at} note=${note} />`
+      : html`<${NoteView} key=${note.raw} note=${note} onEdit=${() => c.setOpen({ key, note })} />`)}
+    ${open && !open.note && html`<${Composer} key="new" at=${at} />`}
+  </div>`
+}
+
 function RepoView({ repo }) {
+  const c = useContext(Ctx)
   const { data, err } = useApi(`/api/repo/${E(repo)}`)
   useRestore(!!data)
   if (err) return html`<${Fail} err=${err} />`
@@ -529,7 +547,9 @@ function RepoView({ repo }) {
       <a class="act" href=${link(repo, 'f', '')}>files · ${data.files}</a>
       ${data.dirty > 0 && html`<a class="act warn" href=${link(repo, 'wip')}>uncommitted · ${data.dirty}</a>`}
       ${data.u && html`<a class="act" href=${data.u} target="_blank" rel="noopener">web ↗</a>`}
+      ${c.root && html`<button class="act" onClick=${() => c.setOpen(c.open && c.open.key === 'repo:' + repo && !c.open.note ? null : { key: 'repo:' + repo })}>note</button>`}
     </div>
+    <${RepoNotes} repo=${repo} />
     <div class="hd">Branches</div>
     <div class="list">${data.br.map(b => html`<a class="card" href=${link(repo, 'log', b.n)}>
       <div class="name">${b.n} ${b.head && html`<span class="chip ok">checked out</span>`}</div>
@@ -890,7 +910,7 @@ function NoteEditor({ note }) {
   const [got, setGot] = useState({})
   useEffect(() => {
     const t = noteTarget(note, c.root)
-    if (!t) return
+    if (!t || !t.path && !note.rev) return      // a note on a repo has nothing to read
     let live = true
     const base = `/api/repo/${E(t.repo)}/`
     const ask = t.path
