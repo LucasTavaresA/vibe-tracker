@@ -1094,17 +1094,25 @@ function App() {
       follow()
       if (!raf) roll()
     }
-    const up = ev => {
+    const stop = () => {
       cancelAnimationFrame(raf)
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', stop)
       setDragged(null)
+    }
+    const up = ev => {
+      stop()
       // let go on the number pressed, it is a plain tap, which the button's
       // click handles; anywhere else, the run as it stands is kept, even one line
       if (ev.target.closest?.('.ln') !== btn) setOpen({ key: keyOn(cur.side, cur.to), ...cur })
     }
+    // the browser can still take the touch to scroll the page, despite the
+    // number's touch-action (Firefox on Android does now and then), and then
+    // ends it with pointercancel, never pointerup: that was a scroll, not a pick
     addEventListener('pointermove', move)
     addEventListener('pointerup', up)
+    addEventListener('pointercancel', stop)
   }
 
   const ctx = {
